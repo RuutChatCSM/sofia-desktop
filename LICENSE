@@ -1,14 +1,7 @@
-Copyright (c) 2026-present Different AI, Inc.
-
-Portions of this software are licensed as follows:
-
-* All content that resides under the /ee directory of this repository is licensed under the license defined in "ee/LICENSE" (Fair Source License).
-* All third party components incorporated into the OpenWork Software are licensed under the original license provided by the owner of the applicable component.
-* Content outside of the above mentioned directories or restrictions above is available under the "MIT" license as defined below.
-
 MIT License
 
-Copyright (c) 2026 Different AI
+Copyright (c) 2026 Different AI, Inc. (upstream OpenWork)
+Copyright (c) 2026 Ruut CSM (Sofia modifications)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
