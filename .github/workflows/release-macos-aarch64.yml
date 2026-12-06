@@ -614,10 +614,18 @@ jobs:
         shell: bash
         run: echo "SOFIA_SOURCE_DIR=${GITHUB_WORKSPACE}/sofia-engine" >> "$GITHUB_ENV"
 
+      # See build-windows.yml: the engine pins its channel, so the target must be
+      # installed into that toolchain, not into `stable`.
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target_triple }}
+        shell: bash
+        env:
+          TARGET_TRIPLE: ${{ matrix.target_triple }}
+        run: |
+          set -euo pipefail
+          pin=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' sofia-engine/sofia-rs/rust-toolchain.toml)
+          pin=${pin:-stable}
+          rustup toolchain install "$pin" --profile minimal
+          rustup target add --toolchain "$pin" "$TARGET_TRIPLE"
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2

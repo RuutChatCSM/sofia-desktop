@@ -71,12 +71,20 @@ jobs:
         with:
           bun-version: 1.3.10
 
+      # The engine pins its own toolchain (rust-toolchain.toml), so a target
+      # installed for `stable` is invisible to cargo: rustup switches to the
+      # pinned channel and E0463 "can't find crate for core". Install both the
+      # pinned toolchain and the target into it.
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          # The host target needs nothing extra; arm64 output is cross-built from
-          # the x64 runner, which is what prepare-sidecar's TARGET drives.
-          targets: ${{ inputs.arch == 'arm64' && 'aarch64-pc-windows-msvc' || '' }}
+        shell: bash
+        env:
+          TARGET_TRIPLE: ${{ inputs.arch == 'arm64' && 'aarch64-pc-windows-msvc' || 'x86_64-pc-windows-msvc' }}
+        run: |
+          set -euo pipefail
+          pin=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' sofia-engine/sofia-rs/rust-toolchain.toml)
+          pin=${pin:-stable}
+          rustup toolchain install "$pin" --profile minimal
+          rustup target add --toolchain "$pin" "$TARGET_TRIPLE"
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2

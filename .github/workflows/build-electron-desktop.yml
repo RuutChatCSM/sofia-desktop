@@ -49,8 +49,14 @@ jobs:
         shell: bash
         run: echo "SOFIA_SOURCE_DIR=${GITHUB_WORKSPACE}/sofia-engine" >> "$GITHUB_ENV"
 
+      # The engine pins its channel; install that toolchain (host target only —
+      # this workflow packages the runner's own architecture).
       - name: Setup Rust
-        uses: dtolnay/rust-toolchain@stable
+        shell: bash
+        run: |
+          set -euo pipefail
+          pin=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' sofia-engine/sofia-rs/rust-toolchain.toml)
+          rustup toolchain install "${pin:-stable}" --profile minimal
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
