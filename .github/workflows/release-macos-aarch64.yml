@@ -763,6 +763,20 @@ jobs:
             ${{ matrix.electron_args }} \
             --publish never
 
+      # A wrong-arch native binary packages cleanly and fails at runtime, so
+      # verify win-unpacked before the installer is stuffed into a release.
+      - name: Assert native binaries match the target architecture
+        if: matrix.os_type == 'windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "${{ matrix.target_triple }}" in
+            aarch64-pc-windows-msvc) arch=arm64 ;;
+            *) arch=x64 ;;
+          esac
+          node apps/desktop/scripts/assert-windows-arch.mjs \
+            --dir apps/desktop/dist-electron/win-unpacked --arch "$arch"
+
       # Belt-and-braces: a broken or skipped stamp would otherwise ship
       # 0.0.0-dev artifacts silently. Every packaged build must produce at
       # least one artifact carrying the release version (also holds for

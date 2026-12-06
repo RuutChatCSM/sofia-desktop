@@ -115,6 +115,10 @@ jobs:
             --win --${{ inputs.arch }} \
             --publish never
 
+      - name: Assert native binaries match the target architecture
+        shell: bash
+        run: node apps/desktop/scripts/assert-windows-arch.mjs --dir apps/desktop/dist-electron/win-unpacked --arch ${{ inputs.arch }}
+
       - name: Assert the artifact carries the stamped version
         shell: bash
         run: |

@@ -1,0 +1,89 @@
+#!/usr/bin/env node
+// Fails a Windows package if any shipped native binary has the wrong PE
+// architecture.
+//
+// Two things can silently cross-package wrong:
+//   * the Sofia engine sidecar, built by prepare-sidecar from the engine
+//     checkout (it takes --target, so this catches a regression there);
+//   * native node modules, because electron-builder runs with npmRebuild:false
+//     and therefore ships whatever pnpm installed on the runner.
+//
+// The NSIS installer is a 32-bit stub by design, so the .exe cannot be
+// inspected after packaging — check win-unpacked, which is what gets stuffed
+// into it.
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const MACHINE = new Map([
+  [0x014c, "x86"],
+  [0x8664, "x64"],
+  [0xaa64, "arm64"],
+]);
+const EXPECTED_FOR_ARCH = new Map([
+  ["x64", "x64"],
+  ["arm64", "arm64"],
+]);
+
+function readArg(name) {
+  const index = process.argv.indexOf(name);
+  return index === -1 ? null : process.argv[index + 1] ?? null;
+}
+
+function peMachine(filePath) {
+  const buffer = readFileSync(filePath);
+  if (buffer.length < 0x40 || buffer.readUInt16LE(0) !== 0x5a4d) return null; // "MZ"
+  const peOffset = buffer.readUInt32LE(0x3c);
+  if (peOffset + 6 > buffer.length) return null;
+  if (buffer.readUInt32LE(peOffset) !== 0x00004550) return null; // "PE\0\0"
+  return buffer.readUInt16LE(peOffset + 4);
+}
+
+function main() {
+  const dir = readArg("--dir");
+  const arch = readArg("--arch");
+  if (!dir || !arch) {
+    console.error("usage: assert-windows-arch.mjs --dir <win-unpacked> --arch <x64|arm64>");
+    return 2;
+  }
+  const expected = EXPECTED_FOR_ARCH.get(arch);
+  if (!expected) {
+    console.error(`unknown arch: ${arch}`);
+    return 2;
+  }
+
+  const candidates = [
+    join(dir, "Sofia.exe"),
+    join(dir, "resources", "sidecars", "sofia.exe"),
+    join(dir, "resources", "app.asar.unpacked", "node_modules", "better-sqlite3", "build", "Release", "better_sqlite3.node"),
+    join(dir, "resources", "app.asar.unpacked", "node_modules", `@lydell`, `node-pty-win32-${expected}`, "prebuilds", `win32-${expected}`, "conpty", "conpty.dll"),
+  ];
+
+  const failures = [];
+  let checked = 0;
+  for (const filePath of candidates) {
+    if (!existsSync(filePath)) continue;
+    const machine = peMachine(filePath);
+    if (machine === null) {
+      failures.push(`${filePath}: not a PE binary`);
+      continue;
+    }
+    const actual = MACHINE.get(machine) ?? `0x${machine.toString(16)}`;
+    checked += 1;
+    if (actual !== expected) failures.push(`${filePath}: ${actual} (expected ${expected})`);
+    else console.log(`ok ${actual.padEnd(5)} ${filePath.slice(dir.length + 1)}`);
+  }
+
+  if (checked === 0) {
+    console.error(`No native binaries found under ${dir} — packaging produced an empty app?`);
+    return 1;
+  }
+  if (failures.length > 0) {
+    console.error(`\n${failures.length} binary/binaries do not match ${expected}:`);
+    for (const failure of failures) console.error(`  ${failure}`);
+    return 1;
+  }
+  console.log(`\nAll ${checked} native binaries match ${expected}.`);
+  return 0;
+}
+
+process.exit(main());
