@@ -31,12 +31,10 @@ const sidecarOverride =
 const sidecarDir = sidecarOverride
   ? resolve(sidecarOverride)
   : join(__dirname, "..", "resources", "sidecars");
-const resolvedTargetTriple = (() => {
-  const envTarget =
-    process.env.TAURI_ENV_TARGET_TRIPLE ??
-    process.env.CARGO_CFG_TARGET_TRIPLE ??
-    process.env.TARGET;
-  if (envTarget) return envTarget;
+// Triple of the machine running this script. A requested target that differs
+// from it is a cross build: cargo then needs `--target`, and the artifact lands
+// under `target/<triple>/release` instead of `target/release`.
+const hostTargetTriple = (() => {
   if (process.platform === "darwin") {
     return process.arch === "arm64"
       ? "aarch64-apple-darwin"
@@ -54,6 +52,18 @@ const resolvedTargetTriple = (() => {
   }
   return null;
 })();
+const resolvedTargetTriple = (() => {
+  const envTarget =
+    process.env.TAURI_ENV_TARGET_TRIPLE ??
+    process.env.CARGO_CFG_TARGET_TRIPLE ??
+    process.env.TARGET;
+  if (envTarget) return envTarget;
+  return hostTargetTriple;
+})();
+const crossTargetTriple =
+  resolvedTargetTriple && hostTargetTriple && resolvedTargetTriple !== hostTargetTriple
+    ? resolvedTargetTriple
+    : null;
 const isWindowsTarget =
   process.platform === "win32" ||
   resolvedTargetTriple?.includes("windows") === true;
@@ -241,21 +251,25 @@ if (shouldBuildSofia) {
   if (sofiaSourceDir) {
     // Build from source checkout: cargo build -p sofia-cli --release.
     const cargoBin = process.env.CARGO?.trim() || "cargo";
+    const cargoArgs = ["build", "-p", "sofia-cli", "--release"];
+    if (crossTargetTriple) cargoArgs.push("--target", crossTargetTriple);
     const build = spawnSync(
       cargoBin,
-      ["build", "-p", "sofia-cli", "--release"],
+      cargoArgs,
       { cwd: join(sofiaSourceDir, "sofia-rs"), stdio: "inherit" },
     );
     if (build.status !== 0) {
       console.error("Sofia engine source build failed.");
       process.exit(build.status ?? 1);
     }
+    // `--target` moves the artifact out of target/release, and the executable
+    // suffix follows the *target* platform, not the host one.
     const builtBinary = join(
       sofiaSourceDir,
       "sofia-rs",
       "target",
-      "release",
-      process.platform === "win32" ? "sofia.exe" : "sofia",
+      ...(crossTargetTriple ? [crossTargetTriple, "release"] : ["release"]),
+      isWindowsTarget ? "sofia.exe" : "sofia",
     );
     if (existsSync(builtBinary)) extractedSofia = builtBinary;
   }

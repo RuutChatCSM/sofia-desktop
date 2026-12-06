@@ -1,0 +1,131 @@
+name: Build Windows
+
+# Windows has to be built on Windows: native modules (better-sqlite3, node-pty)
+# are packaged as-is (npmRebuild: false) and the Sofia engine sidecar is compiled
+# for the host unless TARGET selects a cross build.
+#
+# This workflow exists to prove and ship that path without waiting on the full
+# six-leg release matrix. It produces an unsigned NSIS installer plus the
+# unpacked app; signing stays in the Release App workflow's windows-signing
+# environment.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version stamped into the artifacts"
+        default: "0.0.0-dev"
+      arch:
+        description: "Target architecture"
+        type: choice
+        options:
+          - x64
+          - arm64
+        default: x64
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-2025
+    timeout-minutes: 180
+    env:
+      # A filtered frozen install materializes the full desktop closure; stop
+      # pnpm from "repairing" it with a second all-workspace install.
+      PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: "false"
+      # Unsigned by design here; signing lives in the release environment.
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      SOFIA_DESKTOP_SENTRY_DSN: ${{ secrets.SOFIA_DESKTOP_SENTRY_DSN || vars.SOFIA_DESKTOP_SENTRY_DSN }}
+      SOFIA_DESKTOP_SENTRY_TRACES_SAMPLE_RATE: ${{ vars.SOFIA_DESKTOP_SENTRY_TRACES_SAMPLE_RATE || '0.01' }}
+
+    steps:
+      - name: Checkout app
+        uses: actions/checkout@v4
+
+      # The engine is a separate public repo. Packaging builds sofia-cli from
+      # source (prepare-sidecar.mjs throws without it), so check it out beside
+      # the app and point packaging at it.
+      - name: Checkout Sofia engine
+        uses: actions/checkout@v4
+        with:
+          repository: RuutChatCSM/sofia
+          path: sofia-engine
+
+      - name: Point packaging at the engine checkout
+        shell: bash
+        run: echo "SOFIA_SOURCE_DIR=$GITHUB_WORKSPACE/sofia-engine" >> "$GITHUB_ENV"
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.4.0
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          # The host target needs nothing extra; arm64 output is cross-built from
+          # the x64 runner, which is what prepare-sidecar's TARGET drives.
+          targets: ${{ inputs.arch == 'arm64' && 'aarch64-pc-windows-msvc' || '' }}
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: sofia-engine/sofia-rs -> target
+          key: windows-${{ inputs.arch }}
+
+      - name: Install dependencies
+        shell: bash
+        run: pnpm install --frozen-lockfile
+
+      - name: Stamp version
+        shell: bash
+        run: node scripts/release/stamp-version.mjs --version "${{ inputs.version }}"
+
+      - name: Build engine + renderer + server
+        shell: bash
+        env:
+          TARGET: ${{ inputs.arch == 'arm64' && 'aarch64-pc-windows-msvc' || 'x86_64-pc-windows-msvc' }}
+        run: pnpm --filter @sofia/desktop build:electron
+
+      - name: Package NSIS installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm --dir apps/desktop exec electron-builder \
+            --config electron-builder.yml \
+            --win --${{ inputs.arch }} \
+            --publish never
+
+      - name: Assert the artifact carries the stamped version
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          matches=(apps/desktop/dist-electron/*"${{ inputs.version }}"*.exe)
+          if [ ${#matches[@]} -eq 0 ]; then
+            echo "No installer carries version ${{ inputs.version }}" >&2
+            ls apps/desktop/dist-electron >&2 || true
+            exit 1
+          fi
+          printf 'Built: %s\n' "${matches[@]}"
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: sofia-windows-${{ inputs.arch }}-${{ inputs.version }}
+          if-no-files-found: error
+          path: |
+            apps/desktop/dist-electron/*.exe
+            apps/desktop/dist-electron/*.blockmap
+            apps/desktop/dist-electron/latest*.yml

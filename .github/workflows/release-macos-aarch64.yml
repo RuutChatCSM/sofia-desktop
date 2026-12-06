@@ -601,6 +601,30 @@ jobs:
         shell: pwsh
         run: git config --global core.longpaths true
 
+      # Packaging compiles the Sofia engine from source (prepare-sidecar.mjs
+      # exits without a checkout), so every leg needs the engine repo. It is
+      # public, so the job token can fetch it.
+      - name: Checkout Sofia engine
+        uses: actions/checkout@v6
+        with:
+          repository: RuutChatCSM/sofia
+          path: sofia-engine
+
+      - name: Point packaging at the engine checkout
+        shell: bash
+        run: echo "SOFIA_SOURCE_DIR=${GITHUB_WORKSPACE}/sofia-engine" >> "$GITHUB_ENV"
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target_triple }}
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: sofia-engine/sofia-rs -> target
+          key: ${{ matrix.target_triple }}
+
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
