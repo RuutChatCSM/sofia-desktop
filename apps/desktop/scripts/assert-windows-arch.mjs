@@ -11,7 +11,7 @@
 // The NSIS installer is a 32-bit stub by design, so the .exe cannot be
 // inspected after packaging — check win-unpacked, which is what gets stuffed
 // into it.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 const MACHINE = new Map([
@@ -38,11 +38,30 @@ function peMachine(filePath) {
   return buffer.readUInt16LE(peOffset + 4);
 }
 
+/**
+ * electron-builder names the unpacked directory per architecture:
+ *   x64   -> win-unpacked
+ *   arm64 -> win-arm64-unpacked
+ * Fall back to any *-unpacked that actually contains the app, so a future
+ * naming change fails on the binaries rather than on the path.
+ */
+function resolveAppDir(distRoot, arch) {
+  const preferred = join(distRoot, arch === "arm64" ? "win-arm64-unpacked" : "win-unpacked");
+  if (existsSync(join(preferred, "Sofia.exe"))) return preferred;
+  if (!existsSync(distRoot)) return null;
+  for (const entry of readdirSync(distRoot)) {
+    if (!entry.endsWith("-unpacked")) continue;
+    const candidate = join(distRoot, entry);
+    if (existsSync(join(candidate, "Sofia.exe"))) return candidate;
+  }
+  return null;
+}
+
 function main() {
-  const dir = readArg("--dir");
+  const distRoot = readArg("--dist");
   const arch = readArg("--arch");
-  if (!dir || !arch) {
-    console.error("usage: assert-windows-arch.mjs --dir <win-unpacked> --arch <x64|arm64>");
+  if (!distRoot || !arch) {
+    console.error("usage: assert-windows-arch.mjs --dist <dist-electron> --arch <x64|arm64>");
     return 2;
   }
   const expected = EXPECTED_FOR_ARCH.get(arch);
@@ -50,6 +69,12 @@ function main() {
     console.error(`unknown arch: ${arch}`);
     return 2;
   }
+  const dir = resolveAppDir(distRoot, arch);
+  if (!dir) {
+    console.error(`No *-unpacked app with Sofia.exe under ${distRoot} — packaging produced nothing?`);
+    return 1;
+  }
+  console.log(`checking ${dir}`);
 
   const candidates = [
     join(dir, "Sofia.exe"),

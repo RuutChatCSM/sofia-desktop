@@ -775,7 +775,7 @@ jobs:
             *) arch=x64 ;;
           esac
           node apps/desktop/scripts/assert-windows-arch.mjs \
-            --dir apps/desktop/dist-electron/win-unpacked --arch "$arch"
+            --dist apps/desktop/dist-electron --arch "$arch"
 
       # Belt-and-braces: a broken or skipped stamp would otherwise ship
       # 0.0.0-dev artifacts silently. Every packaged build must produce at
