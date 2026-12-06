@@ -76,11 +76,16 @@ function main() {
   }
   console.log(`checking ${dir}`);
 
+  // better-sqlite3 v13 ships every platform prebuild in one package and picks
+  // one at runtime, so check the target prebuild exists and is right — not the
+  // legacy build/Release/better_sqlite3.node, which no longer exists.
+  const unpacked = join(dir, "resources", "app.asar.unpacked", "node_modules");
   const candidates = [
     join(dir, "Sofia.exe"),
     join(dir, "resources", "sidecars", "sofia.exe"),
-    join(dir, "resources", "app.asar.unpacked", "node_modules", "better-sqlite3", "build", "Release", "better_sqlite3.node"),
-    join(dir, "resources", "app.asar.unpacked", "node_modules", `@lydell`, `node-pty-win32-${expected}`, "prebuilds", `win32-${expected}`, "conpty", "conpty.dll"),
+    join(unpacked, "better-sqlite3", "prebuilds", `win32-${expected}.node`),
+    join(unpacked, "@lydell", `node-pty-win32-${expected}`, "prebuilds", `win32-${expected}`, "conpty.node"),
+    join(unpacked, "@lydell", `node-pty-win32-${expected}`, "prebuilds", `win32-${expected}`, "conpty", "conpty.dll"),
   ];
 
   const failures = [];
