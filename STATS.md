@@ -268,3 +268,4 @@ Legacy cumulative release-asset totals. For classified v2 buckets, see `STATS_V2
 | 2026-12-08 | 616 (+1) | 616 (+1) |
 | 2026-12-08 | 617 (+1) | 617 (+1) |
 | 2026-12-10 | 620 (+3) | 620 (+3) |
+| 2026-12-11 | 621 (+1) | 621 (+1) |
