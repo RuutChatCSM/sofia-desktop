@@ -1,7 +1,6 @@
 export default {
   id: "den-single-org-mode",
   title: "Den web renders single-org auth mode",
-  spec: "docs/single-org-mode-plan.md",
   preserveTheme: true,
   steps: [
     {

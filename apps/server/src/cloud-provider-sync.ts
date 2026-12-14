@@ -355,8 +355,8 @@ function readSofiaInferenceBaseUrl(providerConfig: JsonRecord): string | null {
   return api ? api.replace(/\/api\/v1\/?$/, "") : null;
 }
 
-// Ported from ee/apps/den-api/src/llm/cloud-provider-materialization.ts.
-// Keep local: the open-source server must never depend on ee modules.
+// Ported from Den's cloud provider materialization (now in sofia-cloud).
+// Keep local: the open-source server must never depend on cloud code.
 /**
  * The credential env vars a provider declares. This is the single place that
  * knows the Sofia provider's convention: its credential is always written to

@@ -3,20 +3,20 @@
 Sofia is a free, open-source desktop app (macOS, Windows, Linux) for doing
 work with AI agents on your own files — an open-source alternative to Claude
 Cowork and Codex, built on Sofia, running any model from 50+ providers.
-Desktop mode keeps files local; cloud is optional. Three surfaces live in this
-repo:
+Desktop mode keeps files local; cloud is optional. This repo holds the
+**desktop app** (`apps/`, `packages/`): a local-first agent workspace with chat
+on files, skills, browser automation, scheduled automations, and
+Anthropic-compatible plugins.
 
-- **Desktop app** (`apps/`, `packages/`) — local-first agent workspace: chat on
-  files, skills, browser automation, scheduled automations, Anthropic-compatible
-  plugins.
-- **Sofia MCP gateway** (`ee/apps/den-api`) — one URL
-  (`sofia-api.ruut.chat/mcp/agent`) that brings org-assigned skills, plugins,
-  and connections (Google Workspace, Microsoft 365, MCPs) into Codex, Claude
-  Code, Cursor, or any MCP client via `search_capabilities` /
-  `execute_capability`.
-- **Sofia Den** (`ee/apps/den-*`) — the org control plane: provision
-  inference, manage teams and access, set desktop policies, publish skills and
-  plugins through marketplaces.
+The cloud side lives in the separate `sofia-cloud` repository (a Rails app):
+
+- **Sofia MCP gateway**: one URL (`sofia-api.ruut.chat/mcp/agent`) that brings
+  org-assigned skills, plugins, and connections (Google Workspace,
+  Microsoft 365, MCPs) into Codex, Claude Code, Cursor, or any MCP client via
+  `search_capabilities` / `execute_capability`.
+- **Sofia Den**: the org control plane. It provisions inference, manages teams
+  and access, sets desktop policies, and publishes skills and plugins through
+  marketplaces.
 
 The app consumes Sofia server surfaces (self-hosted or hosted) rather than
 inventing parallel behavior. Anything Sofia can do is available in Sofia,

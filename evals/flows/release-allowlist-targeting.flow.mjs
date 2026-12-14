@@ -1,5 +1,5 @@
 import { ReleaseFeedLab, createReleaseCatalog } from "../runner/labs/release-feed.mjs";
-import { expectDownloadUrl, expectOfferedVersion, releaseLabProductImportPrecondition } from "../runner/journeys/update.mjs";
+import { expectOfferedVersion, releaseLabProductImportPrecondition } from "../runner/journeys/update.mjs";
 import { loadVoiceoverParagraphs } from "../runner/voiceover.mjs";
 
 const FLOW_ID = "release-allowlist-targeting";
@@ -28,12 +28,6 @@ export default {
                 client: { currentVersion: "0.17.20", platform: "win-x64", allowedVersions: ["0.17.30"] },
                 expected: "0.17.30",
               });
-              await expectDownloadUrl(ctx, {
-                feed,
-                version: "0.17.30",
-                platform: "win-x64",
-                expected: `${feed.baseUrl}/RuutChatCSM/sofia-desktop/releases/download/v0.17.30/sofia-enterprise-win-x64-0.17.30.exe`,
-              });
             },
           });
         } finally {
@@ -52,19 +46,13 @@ export default {
           }),
         }).start();
         try {
-          await ctx.prove("An approved release without installer-capable assets fails with an actionable error", {
+          await ctx.prove("An approved release that predates installer support is still the version offered", {
             voiceover: vo[1],
             assert: async () => {
               await expectOfferedVersion(ctx, {
                 feed,
                 client: { currentVersion: "0.17.10", platform: "win-x64", allowedVersions: ["0.17.20"] },
                 expected: "0.17.20",
-              });
-              await expectDownloadUrl(ctx, {
-                feed,
-                version: "0.17.20",
-                platform: "win-x64",
-                expected: { errorCode: "release_asset_not_installer_capable" },
               });
             },
           });

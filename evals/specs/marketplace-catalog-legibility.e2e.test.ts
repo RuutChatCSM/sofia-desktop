@@ -176,7 +176,7 @@ test.skipIf(!e2eTestsEnabled || !denApiUrl)(title, async () => {
   if (!populated) throw new Error("No marketplaces were returned after creating the empty catalogue.");
   expect(
     populated.pluginCount > 0,
-    "The demo has no populated marketplace. Seed it with `pnpm dev:den:seed-demo`.",
+    "The demo has no populated marketplace. Seed it in sofia-cloud.",
   ).toBe(true);
 
   const resolved = await denFetch(admin, `/v1/marketplaces/${encodeURIComponent(populated.id)}/resolved`, {

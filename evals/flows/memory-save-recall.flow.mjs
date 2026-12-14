@@ -73,7 +73,6 @@ const MEMORY_CONTENT = `User's Acme account renews in Q3 at 5000 per month — m
 export default {
   id: "memory-save-recall",
   title: "Agent discovers the memory capability, saves a memory, and recalls it in a fresh session via natural language",
-  spec: "docs/memory-bank-architecture.md",
   requiredEnv: ["SOFIA_EVAL_DEN_API_URL", "SOFIA_EVAL_DEN_TOKEN", "SOFIA_EVAL_WORKSPACE_PATH"],
   steps: [
     {

@@ -7,9 +7,8 @@ import type { DenSession } from "./den.ts";
  * plugin becomes shareable by being assigned to a marketplace that colleagues
  * (or their teams) can use.
  *
- * These are plain API behaviours over the real den contract
- * (ee/apps/den-api/src/routes/org/plugin-system), so the same calls work from a
- * spec or a support script.
+ * These are plain API behaviours over the real den plugin-system contract
+ * (served by sofia-cloud), so the same calls work from a spec or a support script.
  */
 
 export interface MarketplaceFacts {

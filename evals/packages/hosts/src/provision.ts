@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
@@ -13,7 +12,6 @@ import type { DaytonaExec, DaytonaExecResult } from "./daytona.ts";
 const REPO_ROOT = fileURLToPath(new URL("../../../..", import.meta.url));
 const DESKTOP_READY_TIMEOUT_MS = 300_000;
 const INSTALL_TIMEOUT_MS = 25 * 60 * 1_000;
-const SERVER_SCRIPT_TIMEOUT_MS = 20 * 60 * 1_000;
 const HTTPS_URL = /https:\/\/[^\s"'<>)]+/;
 const DEN_WEB_PORT = 3005;
 const DEN_API_PORT = 8788;
@@ -442,74 +440,10 @@ interface LocalProcessResult {
   code: number;
 }
 
-interface LineWriter {
-  push(text: string): void;
-  flush(): void;
-}
-
-function lineWriter(log: (line: string) => void): LineWriter {
-  let pending = "";
-  return {
-    push(text) {
-      pending += text;
-      const lines = pending.split(/\r?\n/);
-      pending = lines.pop() ?? "";
-      for (const line of lines) log(line);
-    },
-    flush() {
-      if (pending) log(pending);
-      pending = "";
-    },
-  };
-}
-
-function runDenProvisionScript(ref: string, repoRoot: string, bootstrapAdminEmail: string | undefined, log: (line: string) => void, urlsFile: string): Promise<LocalProcessResult> {
-  return new Promise((resolve, reject) => {
-    const env: NodeJS.ProcessEnv = { ...process.env, SOFIA_DEN_URLS_FILE: urlsFile };
-    if (bootstrapAdminEmail) env.DEN_BOOTSTRAP_ADMIN_EMAILS = bootstrapAdminEmail;
-    const child = spawn("bash", [".devcontainer/test-server-on-daytona.sh", ref, "--seed", "--name", serverSandboxName()], {
-      cwd: repoRoot,
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    const stdoutLines = lineWriter(log);
-    const stderrLines = lineWriter(log);
-    let output = "";
-    let timedOut = false;
-    let settled = false;
-    const timer = globalThis.setTimeout(() => {
-      timedOut = true;
-      child.kill("SIGTERM");
-    }, SERVER_SCRIPT_TIMEOUT_MS);
-
-    child.stdout.setEncoding("utf8");
-    child.stderr.setEncoding("utf8");
-    child.stdout.on("data", (chunk) => {
-      const text = String(chunk);
-      output += text;
-      stdoutLines.push(text);
-    });
-    child.stderr.on("data", (chunk) => {
-      const text = String(chunk);
-      output += text;
-      stderrLines.push(text);
-    });
-    child.on("error", (error) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      reject(error);
-    });
-    child.on("close", (code) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      stdoutLines.flush();
-      stderrLines.flush();
-      if (timedOut) output += `\nTimed out after ${SERVER_SCRIPT_TIMEOUT_MS}ms.`;
-      resolve({ output, code: timedOut ? 124 : code ?? 1 });
-    });
-  });
+function runDenProvisionScript(_ref: string, _repoRoot: string, _bootstrapAdminEmail: string | undefined, _log: (line: string) => void, _urlsFile: string): Promise<LocalProcessResult> {
+  // The Den server stack moved to sofia-cloud, so no in-repo script can boot it in Daytona any more.
+  // Reusing an existing Den sandbox (`reuse`) still works.
+  return Promise.reject(new Error("The Den stack moved to sofia-cloud; provisioning a fresh Den sandbox from this repository is no longer available. Pass an existing Den sandbox to reuse instead."));
 }
 
 function sandboxFromServerOutput(output: string): string | null {
@@ -649,7 +583,7 @@ export async function provisionDenSandbox(options: DenSandboxOptions & Provision
       if (!urls) {
         throw new Error(
           `Den provisioning script did not hand back the sandbox's public URLs through ${urlsFile}. `
-          + "The baked DEN_*_PUBLIC_URL identity must be reused verbatim; check .devcontainer/test-server-on-daytona.sh.",
+          + "The baked DEN_*_PUBLIC_URL identity must be reused verbatim.",
         );
       }
       webUrl = urls.webUrl;
