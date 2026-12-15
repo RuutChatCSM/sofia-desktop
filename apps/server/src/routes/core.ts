@@ -53,6 +53,7 @@ interface RegisterCoreRoutesOptions {
   serializeWorkspace: (workspace: ServerConfig["workspaces"][number]) => unknown;
   resolveDevLogPath: () => string | null;
   createOpenAiRealtimeVoiceSession: (env: EnvService, input: unknown) => Promise<unknown>;
+  transcribeComposerDictation?: (env: EnvService, input: unknown) => Promise<unknown>;
   managedProviderAuthLogger?: {
     warn: (message: string, attributes?: Record<string, unknown>) => void;
     error: (message: string, attributes?: Record<string, unknown>) => void;
@@ -114,6 +115,7 @@ export function registerCoreRoutes(options: RegisterCoreRoutesOptions): void {
     serializeWorkspace,
     resolveDevLogPath,
     createOpenAiRealtimeVoiceSession,
+    transcribeComposerDictation,
     managedProviderAuthLogger,
   } = options;
   const googleWorkspaceConnectFlows = createGoogleWorkspaceConnectFlowManager(config);
@@ -543,5 +545,13 @@ export function registerCoreRoutes(options: RegisterCoreRoutesOptions): void {
   addRoute(routes, "POST", "/voice/realtime/session", "host", async (ctx) => {
     const body = await readJsonBody(ctx.request);
     return jsonResponse(await createOpenAiRealtimeVoiceSession(env, body));
+  });
+
+  // Composer dictation: a recorded clip becomes draft text. Same scope and key
+  // as Voice Mode; nothing is sent to the agent.
+  addRoute(routes, "POST", "/voice/transcribe", "host", async (ctx) => {
+    if (!transcribeComposerDictation) throw new ApiError(404, "not_found", "Dictation is not available on this server");
+    const body = await readJsonBody(ctx.request);
+    return jsonResponse(await transcribeComposerDictation(env, body));
   });
 }

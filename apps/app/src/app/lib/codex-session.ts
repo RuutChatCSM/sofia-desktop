@@ -242,7 +242,7 @@ export function createCodexSessionClient(options: CodexSessionClientOptions) {
         },
       ),
 
-    prompt: (sessionId: string, text: string, selection?: { model?: string; providerId?: string }, images?: string[]) =>
+    prompt: (sessionId: string, text: string, selection?: { model?: string; providerId?: string; effort?: string }, images?: string[]) =>
       requestJson<{ ok: boolean; session: CodexSession }>(
         options.baseUrl,
         `${workspacePath}/codex/sessions/${encodeURIComponent(sessionId)}/prompt`,
@@ -250,7 +250,7 @@ export function createCodexSessionClient(options: CodexSessionClientOptions) {
           token: options.token,
           hostToken: options.hostToken,
           method: "POST",
-          body: { text, model: selection?.model, providerId: selection?.providerId, images },
+          body: { text, model: selection?.model, providerId: selection?.providerId, effort: selection?.effort, images },
           // Starting a turn can resume the thread, apply settings and snapshot
           // the workspace, each with its own 60 s engine deadline.
           timeoutMs: 180_000,

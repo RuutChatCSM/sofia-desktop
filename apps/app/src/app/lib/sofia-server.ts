@@ -2510,6 +2510,16 @@ export function createSofiaServerClient(options: { baseUrl: string; token?: stri
         timeoutMs: timeouts.config,
       }),
 
+    /** Composer dictation: one recorded clip (base64) becomes draft text. */
+    transcribeVoice: (payload: { audio: string; mimeType: string; language?: string; prompt?: string }) =>
+      requestJson<{ ok: true; text: string; model: string }>(baseUrl, "/voice/transcribe", {
+        token,
+        hostToken,
+        method: "POST",
+        body: payload,
+        timeoutMs: 90_000,
+      }),
+
     createVoiceRealtimeSession: (payload?: { model?: string; sessionContext?: string }) =>
       requestJson<{
         ok: true;
