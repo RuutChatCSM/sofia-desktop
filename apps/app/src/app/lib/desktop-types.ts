@@ -109,7 +109,7 @@ export type BrowserPeekChrome = {
 export type BrowserSessionDockSize = "panel" | "bar" | "bubble";
 
 export type BrowserSessionDockLayout = {
-  corner: "bottom-right" | "bottom-left" | "top-right";
+  corner: "bottom-right" | "bottom-left" | "top-right" | "top-left";
   size: BrowserSessionDockSize;
 };
 

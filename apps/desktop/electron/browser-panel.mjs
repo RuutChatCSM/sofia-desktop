@@ -819,7 +819,17 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, age
         else if (win.isVisible()) win.hide();
       },
       getBounds: () => ({ ...local }),
-      setBounds: (next) => { local = { ...next }; place(); },
+      setBounds: (next, options) => {
+        local = { ...next };
+        if (win.isDestroyed()) return;
+        const at = origin();
+        // macOS animates the frame natively: a corner snap or size change
+        // glides instead of jumping.
+        win.setBounds(
+          { x: at.x + local.x, y: at.y + local.y, width: local.width, height: local.height },
+          options?.animate === true && process.platform === "darwin",
+        );
+      },
       reposition: place,
       close: () => { if (!win.isDestroyed()) win.destroy(); },
     };
@@ -833,7 +843,9 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, age
       Boolean(getBrowserTab()) &&
       browserTabs.size > 0;
     if (!shouldShow) {
-      sessionDock?.hide();
+      // Leaving full screen is final; a page hidden under a menu or dialog
+      // is usually back within a frame, so that hide is debounced.
+      sessionDock?.hide({ immediate: browserPresentation !== "expanded" || !getBrowserTab() });
       return;
     }
     ensureSessionDock().show();
@@ -1750,7 +1762,7 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, age
     browserViewVisible = false;
     lastBrowserBounds = null;
     browserPresentation = "docked";
-    sessionDock?.hide();
+    sessionDock?.hide({ immediate: true });
     activeScopeId = next;
     restoreBrowserScope(next);
     const scoped = browserTabOrder.filter((id) => browserTabs.get(id)?.scopeId === next);
@@ -1882,7 +1894,7 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, age
     cursorOverlay.hideWindow();
     hideMenuOverlay();
     detachPeekShield();
-    sessionDock?.hide();
+    sessionDock?.hide({ immediate: browserPresentation !== "expanded" });
     browserViewVisible = false;
     // Hiding the panel is not a viewport change: emulation and tab state stay.
     if (!window()) return;
@@ -2168,6 +2180,8 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, age
       tearingDown = false;
     },
     isMainWindowAllowedNavigation,
+    /** The session dock is the app itself; it gets the main window's renderer permissions (microphone for dictation). */
+    isSessionDockContents: (contents) => Boolean(sessionDock?.isSender(contents)),
     registerIpc,
     routeBlockedMainWindowNavigation,
     createTargetForAgent,
