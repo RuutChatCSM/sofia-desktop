@@ -146,10 +146,13 @@ function parseJsonText(value: string): unknown {
 function collectImages(value: unknown, images: ToolImage[], seen: Set<string>, objects: Set<object>, depth: number) {
   if (images.length >= MAX_IMAGES || depth > MAX_DEPTH) return
   if (typeof value === "string") {
-    collectDataUrls(value, images, seen)
-    collectUrlString(value, images, seen)
+    // Structured JSON first: its records carry names ("chart.png"). Scanning
+    // the raw text first claimed each data URL anonymously, so the named
+    // record was then skipped as a duplicate.
     const parsed = parseJsonText(value)
     if (parsed !== undefined) collectImages(parsed, images, seen, objects, depth + 1)
+    collectDataUrls(value, images, seen)
+    collectUrlString(value, images, seen)
     return
   }
   if (Array.isArray(value)) {
