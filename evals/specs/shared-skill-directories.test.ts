@@ -1,11 +1,18 @@
 import { expect } from "vitest";
 import { test } from "@sofia/testkit";
+import { existsSync } from "node:fs";
 import { mkdtemp, mkdir, writeFile, rm, realpath } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { sharedCodexSkillRoots } from "../../apps/server/src/codex-skill-roots";
 import { ManagedCodexEngine } from "../../apps/server/src/managed-codex";
 import { discoveredSkillInventory } from "../../apps/server/src/codex-skill-inventory";
+
+const bundledEnginePath = resolve(import.meta.dirname, "../../apps/desktop/resources/sidecars/sofia");
+const bundledEngineAvailable = existsSync(bundledEnginePath);
+const bundledEngineTitle = bundledEngineAvailable
+  ? "bundled engine discovers extra SKILL.md directories and removes them through its refresh API"
+  : "bundled engine skill directories skipped — needs the Sofia engine sidecar (no Linux engine build published yet)";
 
 test("shared roots default to Codex, expand real home, deduplicate and allow disabling independently", () => {
  expect(sharedCodexSkillRoots({}, "/real/home")).toEqual(["/real/home/.codex/skills"]);
@@ -14,11 +21,11 @@ test("shared roots default to Codex, expand real home, deduplicate and allow dis
  expect(()=>sharedCodexSkillRoots({skills:{additionalDirectories:["relative"]}}, "/real/home")).toThrow("absolute paths");
 });
 
-test("bundled engine discovers extra SKILL.md directories and removes them through its refresh API", async () => {
+test.skipIf(!bundledEngineAvailable)(bundledEngineTitle, async () => {
  const root=await mkdtemp(join(tmpdir(),"sofia-extra-skills-"));
  const first=join(root,".codex","skills");
  const second=join(root,"custom");
- const engine=new ManagedCodexEngine({bin:resolve("../apps/desktop/resources/sidecars/sofia"),cwd:root,codexHome:join(root,"engine-home")});
+ const engine=new ManagedCodexEngine({bin:bundledEnginePath,cwd:root,codexHome:join(root,"engine-home")});
  try {
   await mkdir(join(root,"engine-home"),{recursive:true});
   for(const [directory,name] of [[first,"codex-proof-skill"],[second,"custom-proof-skill"]]){
