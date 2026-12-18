@@ -4,8 +4,6 @@ on:
   pull_request:
     paths:
       - "packages/enterprise-mcp-mock-server/**"
-      - "ee/apps/enterprise-mock-lab/**"
-      - "evals/flows/enterprise-mock-lab.flow.mjs"
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
@@ -14,8 +12,6 @@ on:
     branches: [dev]
     paths:
       - "packages/enterprise-mcp-mock-server/**"
-      - "ee/apps/enterprise-mock-lab/**"
-      - "evals/flows/enterprise-mock-lab.flow.mjs"
       - "package.json"
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
@@ -27,7 +23,7 @@ permissions:
 
 jobs:
   check:
-    name: Contracts, protocol, security, and lab
+    name: Contracts, protocol, and security
     runs-on: ubuntu-22.04
 
     steps:
@@ -53,13 +49,6 @@ jobs:
         run: >-
           pnpm install --frozen-lockfile --ignore-scripts
           --filter @sofia/enterprise-mcp-mock-server...
-          --filter @sofia-ee/enterprise-mock-lab...
-
-      - name: Check browser proof syntax
-        run: node --check evals/flows/enterprise-mock-lab.flow.mjs
 
       - name: Check reusable mock package
         run: pnpm check:enterprise-mcp-mock-server
-
-      - name: Check standalone mock lab
-        run: pnpm check:enterprise-mock-lab

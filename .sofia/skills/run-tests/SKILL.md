@@ -33,9 +33,7 @@ description: Run the tests, run one spec, run e2e locally or on Daytona, investi
 
 ```bash
 pnpm --filter @sofia/types build
-pnpm --filter @sofia-ee/den-db build
 pnpm --filter @sofia/email build
-pnpm dev:den:mysql
 ```
 
 - Local `server()` requires MySQL at `127.0.0.1:3306`.
