@@ -798,6 +798,13 @@ export function SessionSurface(props: SessionSurfaceProps) {
     onFallbackVariantChange: props.onModelVariantChange,
   });
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  // Composer dictation goes through this workspace's Sofia server, which holds
+  // the speech key (the same one Voice Mode uses).
+  const transcribeDictation = useCallback(async (clip: { audio: string; mimeType: string }) => {
+    const language = typeof navigator !== "undefined" ? navigator.language : undefined;
+    const result = await props.client.transcribeVoice({ ...clip, ...(language ? { language } : {}) });
+    return result.text;
+  }, [props.client]);
   const handleModelPickerOpenChange = useCallback((open: boolean) => {
     setModelPickerOpen(open);
     // Preserve route side effects (cloud provider sync on open).
@@ -2585,6 +2592,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
         modelVariant={sessionModel.modelVariant}
         modelBehaviorOptions={sessionModel.modelBehaviorOptions}
         onModelVariantChange={handleModelVariantChange}
+        onTranscribeAudio={transcribeDictation}
         agentLabel={props.agentLabel}
         selectedAgent={props.selectedAgent}
         listAgents={props.listAgents}

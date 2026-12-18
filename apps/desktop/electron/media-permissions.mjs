@@ -15,8 +15,10 @@ function isLocalRendererOrigin(origin) {
 }
 
 function shouldAllowMainWindowPermission(input) {
-  const { webContents, permission, origin, details, mainWindow, computerPeekCaptureActive } = input;
-  if (!mainWindow || !webContents || webContents.id !== mainWindow.webContents.id) return false;
+  const { webContents, permission, origin, details, mainWindow, computerPeekCaptureActive, isTrustedRenderer } = input;
+  if (!mainWindow || !webContents) return false;
+  const trusted = webContents.id === mainWindow.webContents.id || Boolean(isTrustedRenderer?.(webContents));
+  if (!trusted) return false;
   if (!isLocalRendererOrigin(origin)) return false;
   if (permission === "display-capture") return Boolean(computerPeekCaptureActive);
   if (permission !== "media" && permission !== "audioCapture") return true;
@@ -28,7 +30,7 @@ function shouldAllowMainWindowPermission(input) {
   return mediaType === "audio" || (mediaTypes.includes("audio") && !mediaTypes.includes("video"));
 }
 
-export function installMediaPermissionHandlers(session, getMainWindow, computerPeekCaptureActive = () => false) {
+export function installMediaPermissionHandlers(session, getMainWindow, computerPeekCaptureActive = () => false, isTrustedRenderer = () => false) {
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
     callback(shouldAllowMainWindowPermission({
       webContents,
@@ -37,6 +39,7 @@ export function installMediaPermissionHandlers(session, getMainWindow, computerP
       details: details ?? {},
       mainWindow: getMainWindow(),
       computerPeekCaptureActive: computerPeekCaptureActive(),
+      isTrustedRenderer,
     }));
   });
   session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => (
@@ -47,6 +50,7 @@ export function installMediaPermissionHandlers(session, getMainWindow, computerP
       details: details ?? {},
       mainWindow: getMainWindow(),
       computerPeekCaptureActive: computerPeekCaptureActive(),
+      isTrustedRenderer,
     })
   ));
 }

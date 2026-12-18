@@ -1,8 +1,8 @@
 /** @jsxImportSource react */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type * as React from "react";
-import { useSearchParams } from "react-router";
-import { ArrowLeft, ChevronDown, Minus, MessageCircle, PanelRight, PanelTop } from "lucide-react";
+import { useNavigate, useSearchParams } from "react-router";
+import { ArrowLeft, ChevronDown, ChevronsDownUp, ChevronsUpDown, Minus, MessageCircle, PanelRight } from "lucide-react";
 
 import type {
   BrowserSessionDockLayout,
@@ -110,8 +110,16 @@ function useDockWorkspace(workspaceId: string): DockWorkspaceState {
 
 export function DockSessionRoute() {
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const workspaceParam = searchParams.get("workspace")?.trim() ?? "";
   const sessionId = searchParams.get("session")?.trim() ?? "";
+  const [modelPickerOpen, setModelPickerOpen] = useState(false);
+  // A turn that finishes while the dock is a bubble leaves a badge until the
+  // user opens it again, so collapsing never hides "it's done".
+  const [finishedWhileCollapsed, setFinishedWhileCollapsed] = useState(false);
+  const wasRunningRef = useRef(false);
+  const dragFrameRef = useRef<number | null>(null);
+  const pendingDragRef = useRef<{ dx: number; dy: number } | null>(null);
   const [layout, setLayout] = useState<BrowserSessionDockLayout>(() => ({
     corner: "bottom-right",
     size: readDockSize(searchParams.get("size")),
@@ -154,6 +162,17 @@ export function DockSessionRoute() {
     const browser = getElectronBrowser();
     if (!browser) return;
     const offLayout = browser.onSessionDockLayout?.((next) => setLayout(next));
+    // The main window switched conversations: follow it inside this renderer
+    // (a route change), keeping the workspace connection and the dock mapped.
+    const offTarget = browser.onSessionDockTarget?.((next) => {
+      const params = new URLSearchParams();
+      if (next.workspaceId) params.set("workspace", next.workspaceId);
+      if (next.sessionId) params.set("session", next.sessionId);
+      params.set("size", layoutRef.current.size);
+      setModelPickerOpen(false);
+      setFinishedWhileCollapsed(false);
+      void navigate(`/dock?${params.toString()}`, { replace: true });
+    });
     const offTheme = browser.onSessionDockTheme?.((isDark) => {
       document.documentElement.dataset.theme = isDark ? "dark" : "light";
       document.documentElement.style.colorScheme = isDark ? "dark" : "light";
@@ -167,9 +186,10 @@ export function DockSessionRoute() {
     browser.sessionDockReady?.();
     return () => {
       offLayout?.();
+      offTarget?.();
       offTheme?.();
     };
-  }, []);
+  }, [navigate]);
 
   useEffect(() => {
     if (layout.size !== "bubble") lastNonBubbleRef.current = layout.size;
@@ -200,18 +220,38 @@ export function DockSessionRoute() {
     dragRef.current = { x: event.screenX, y: event.screenY, moved: false };
   }, []);
 
+  // Pointer events fire several times per frame; each one moved a native
+  // window over IPC, which stuttered. Send the latest offset once per frame.
   const moveDrag = useCallback((event: React.PointerEvent<HTMLElement>) => {
     const drag = dragRef.current;
     if (!drag) return;
     const dx = event.screenX - drag.x;
     const dy = event.screenY - drag.y;
     if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
-    getElectronBrowser()?.dragSessionDock?.(dx, dy, "move");
+    if (!drag.moved) return;
+    pendingDragRef.current = { dx, dy };
+    if (dragFrameRef.current !== null) return;
+    dragFrameRef.current = requestAnimationFrame(() => {
+      dragFrameRef.current = null;
+      const pending = pendingDragRef.current;
+      pendingDragRef.current = null;
+      if (pending && dragRef.current) getElectronBrowser()?.dragSessionDock?.(pending.dx, pending.dy, "move");
+    });
   }, []);
 
   const endDrag = useCallback((event: React.PointerEvent<HTMLElement>, cancelled: boolean) => {
     const drag = dragRef.current;
     if (!drag) return false;
+    if (dragFrameRef.current !== null) {
+      cancelAnimationFrame(dragFrameRef.current);
+      dragFrameRef.current = null;
+    }
+    pendingDragRef.current = null;
+    if (!drag.moved) {
+      // A click, not a drag: nothing moved, so there is nothing to snap.
+      dragRef.current = null;
+      return true;
+    }
     getElectronBrowser()?.dragSessionDock?.(
       event.screenX - drag.x,
       event.screenY - drag.y,
@@ -258,6 +298,27 @@ export function DockSessionRoute() {
   const bubble = layout.size === "bubble";
   const bar = layout.size === "bar";
 
+  useEffect(() => {
+    if (wasRunningRef.current && !running && bubble) setFinishedWhileCollapsed(true);
+    if (!bubble) setFinishedWhileCollapsed(false);
+    wasRunningRef.current = running;
+  }, [bubble, running]);
+
+  // Esc folds the dock away when nothing inside it wants the key (the editor
+  // keeps Esc for its own menus; open popovers close first).
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || layoutRef.current.size === "bubble") return;
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && (active.isContentEditable || active.closest("input,textarea,select,[role=menu],[role=listbox],[role=dialog]"))) return;
+      if (document.querySelector("[role=menu],[role=listbox],[data-slot=popover-content]")) return;
+      event.preventDefault();
+      applySize("bubble");
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [applySize]);
+
   // The session surface reads its workspace (engine client, server client,
   // root) from this context, exactly as it does under SessionRoute.
   return (
@@ -298,42 +359,41 @@ export function DockSessionRoute() {
               <ChevronDown className="size-3 shrink-0 text-dls-secondary" aria-hidden="true" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-52">
-              <DropdownMenuItem onSelect={() => getElectronBrowser()?.backToChatFromSessionDock?.()}>
+              <DropdownMenuItem onClick={() => getElectronBrowser()?.backToChatFromSessionDock?.()}>
                 <ArrowLeft className="mr-2 size-3.5" aria-hidden="true" />
                 Back to chat
               </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => getElectronBrowser()?.openSidebarFromSessionDock?.()}>
+              <DropdownMenuItem onClick={() => getElectronBrowser()?.openSidebarFromSessionDock?.()}>
                 <PanelRight className="mr-2 size-3.5" aria-hidden="true" />
                 Open in sidebar
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          {bar ? (
+          {bar ? null : (
             <button
               type="button"
-              className="inline-flex size-6 items-center justify-center rounded-md text-dls-secondary transition-colors hover:bg-dls-hover hover:text-dls-text"
-              aria-label="Expand Sofia session dock"
-              title="Expand"
-              onClick={() => applySize("panel")}
+              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2 text-[11.5px] font-medium text-dls-secondary transition-colors hover:bg-dls-hover hover:text-dls-text"
+              title="Leave full screen and return to the conversation"
+              onClick={() => getElectronBrowser()?.backToChatFromSessionDock?.()}
             >
-              <PanelTop className="size-3.5" aria-hidden="true" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="inline-flex size-7 items-center justify-center rounded-md text-dls-secondary transition-colors hover:bg-dls-hover hover:text-dls-text"
-              aria-label="Compact Sofia session dock"
-              title="Compact bar"
-              onClick={() => applySize("bar")}
-            >
-              <PanelTop className="size-3.5" aria-hidden="true" />
+              <ArrowLeft className="size-3.5" aria-hidden="true" />
+              Back to chat
             </button>
           )}
           <button
             type="button"
-            className="inline-flex size-7 items-center justify-center rounded-md text-dls-secondary transition-colors hover:bg-dls-hover hover:text-dls-text"
-            aria-label="Minimize Sofia session dock"
-            title="Minimize"
+            className={`inline-flex ${bar ? "size-6" : "size-7"} shrink-0 items-center justify-center rounded-md text-dls-secondary transition-colors hover:bg-dls-hover hover:text-dls-text`}
+            aria-label={bar ? "Expand to the full session panel" : "Shrink to a compact bar"}
+            title={bar ? "Expand" : "Compact bar"}
+            onClick={() => applySize(bar ? "panel" : "bar")}
+          >
+            {bar ? <ChevronsUpDown className="size-3.5" aria-hidden="true" /> : <ChevronsDownUp className="size-3.5" aria-hidden="true" />}
+          </button>
+          <button
+            type="button"
+            className={`inline-flex ${bar ? "size-6" : "size-7"} shrink-0 items-center justify-center rounded-md text-dls-secondary transition-colors hover:bg-dls-hover hover:text-dls-text`}
+            aria-label="Minimize to a bubble"
+            title="Minimize (Esc)"
             onClick={() => applySize("bubble")}
           >
             <Minus className="size-4" aria-hidden="true" />
@@ -352,10 +412,11 @@ export function DockSessionRoute() {
               sofiaToken={endpoint.token}
               developerMode={false}
               modelLabel={selectedModel.modelID || "Select model"}
-              onModelClick={() => undefined}
-              modelPickerOpen={false}
+              onModelClick={() => setModelPickerOpen((open) => !open)}
+              modelPickerOpen={modelPickerOpen}
               selectedModel={selectedModel}
               onModelPickerOpenChange={(open) => {
+                setModelPickerOpen(open);
                 // The bar is too short for the model popover; let it borrow
                 // the panel while the picker is open, then return.
                 if (open && layoutRef.current.size === "bar") {
@@ -376,6 +437,7 @@ export function DockSessionRoute() {
                   workspaceRoot: workspaceState.workspaceRoot,
                   endpoint,
                   model: sessionModel?.model ?? local.prefs.defaultModel,
+                  effort: sessionModel ? sessionModel.variant : modelVariant,
                   prompt: codexEngine.prompt,
                   steer: codexEngine.steer,
                 });
@@ -409,8 +471,9 @@ export function DockSessionRoute() {
       {bubble ? (
         <button
           type="button"
-          aria-label={running ? "Sofia is working. Restore the session." : "Restore the Sofia session."}
-          className="flex size-full cursor-grab items-center justify-center rounded-full border border-dls-border bg-dls-canvas text-dls-text shadow-[0_10px_28px_rgba(0,0,0,0.28)] transition-colors hover:bg-dls-hover active:cursor-grabbing"
+          aria-label={running ? "Sofia is working. Restore the session." : finishedWhileCollapsed ? "Sofia finished. Restore the session." : "Restore the Sofia session."}
+          title={running ? "Sofia is working" : finishedWhileCollapsed ? "Sofia finished — open to see the answer" : "Open the Sofia session"}
+          className="relative flex size-full cursor-grab items-center justify-center rounded-full border border-dls-border bg-dls-canvas text-dls-text shadow-[0_10px_28px_rgba(0,0,0,0.28)] transition-colors hover:bg-dls-hover active:cursor-grabbing"
           onPointerDown={(event) => startDrag(event, true)}
           onPointerMove={moveDrag}
           onPointerUp={(event) => {
@@ -424,6 +487,9 @@ export function DockSessionRoute() {
           ) : (
             <MessageCircle className="size-6" aria-hidden="true" />
           )}
+          {finishedWhileCollapsed && !running ? (
+            <span className="absolute right-1 top-1 size-2.5 rounded-full bg-[var(--sofia-blue)] ring-2 ring-dls-canvas" aria-hidden="true" />
+          ) : null}
         </button>
       ) : null}
     </div>

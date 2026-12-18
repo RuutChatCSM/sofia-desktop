@@ -190,6 +190,8 @@ export async function sendCodexDraft(input: {
   workspaceRoot: string;
   endpoint: ResolvedWorkspaceEndpoint | null;
   model: ModelRef | null | undefined;
+  /** Reasoning effort / thinking level from the composer; the engine applies it to this turn and the next. */
+  effort?: string | null;
   prompt: CodexPrompt;
   steer: CodexSessionClient["steer"] | null;
 }): Promise<CloudMcpSubmissionResult> {
@@ -203,9 +205,11 @@ export async function sendCodexDraft(input: {
   if (!text && draft.attachments.length === 0) {
     return { outcome: "cancelled", reason: "context_changed" };
   }
+  const effort = input.effort?.trim().toLowerCase() || undefined;
   const selection = {
     model: model?.modelID,
     providerId: model?.providerID,
+    ...(effort ? { effort } : {}),
   };
   const { parts, uploadedAttachmentParts } = await draftToParts(draft, input.workspaceRoot, sessionId, input.endpoint);
   // Never stringify a file part's URL into the prompt: attachment images

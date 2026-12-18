@@ -100,3 +100,19 @@ test('project modifications stay out of Outputs while produced reports remain co
  ]}]);
  expect(resources.outputs.map(output=>output.name)).toEqual(['Report.md']);
 });
+
+test("Outputs lists created and presented files, not files only mentioned on the way", () => {
+  const reply: UIMessage = {id:'turn',role:'assistant',parts:[
+    {type:'text',text:'I will read the file /workspace/notes/plan.md and the saved /workspace/old-report.pdf first.'},
+    {type:'dynamic-tool',toolName:'apply_patch',toolCallId:'add',state:'output-available',input:{filePath:'/workspace/PAYMENT_INTENTS.md',changeKind:'add'},output:''},
+    {type:'dynamic-tool',toolName:'apply_patch',toolCallId:'update',state:'output-available',input:{filePath:'/workspace/README.md',changeKind:'update'},output:''},
+    {type:'dynamic-tool',toolName:'apply_patch',toolCallId:'code',state:'output-available',input:{filePath:'/workspace/src/pay.ts',changeKind:'add'},output:''},
+    {type:'dynamic-tool',toolName:'present',toolCallId:'present',state:'output-available',input:{arguments:{paths:['/workspace/proof/checkout.png'],caption:'Checkout after the fix'}},output:'',
+      callProviderMetadata:{engine:{codexItemType:'dynamicToolCall',codexToolName:'present'}}},
+    {type:'text',text:'Done. I saved the summary to /workspace/SUMMARY.md.'},
+  ]};
+  const names=deriveSessionResources([reply]).outputs.map(output=>output.name).sort();
+  // Presented proof, the created document and the file the answer names; not
+  // the narration's mentions, the edited README or created source code.
+  expect(names).toEqual(['PAYMENT_INTENTS.md','SUMMARY.md','checkout.png']);
+});

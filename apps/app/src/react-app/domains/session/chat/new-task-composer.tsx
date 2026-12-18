@@ -294,6 +294,12 @@ export function NewTaskComposer(props: NewTaskComposerProps) {
       draft={props.draft}
       mentions={mentions}
       onDraftChange={handleDraftChange}
+      onTranscribeAudio={workspaceClient
+        ? async (clip) => (await workspaceClient.transcribeVoice({
+            ...clip,
+            ...(typeof navigator !== "undefined" && navigator.language ? { language: navigator.language } : {}),
+          })).text
+        : undefined}
       onSend={handleRunTask}
       onSteer={noop}
       onQueue={noop}
