@@ -404,6 +404,11 @@ export async function restoreCodexSessionItems(
         status: orphaned ? "error" : item.status === "inProgress" || activeUnsettled ? "pending" : item.status === "failed" || item.status === "declined" ? "error" : "done",
       });
     }
+    // What the renderer held before this read. The upsert below appends restored
+    // items it had never seen *after* live-only ones (a running turn's streaming
+    // tail). Those appended positions are not live evidence, so they must not
+    // anchor the final reorder, or the tail jumps above the history it follows.
+    const seenBeforeRead = new Set((useCodexSessionStore.getState().sessions[sessionId]?.items ?? []).map(item => item.id));
     // One store update for the whole read: per-item updates re-ran every
     // subscriber once per item, quadratic in transcript length.
     store.upsertItems(sessionId, restoredItems);
@@ -456,7 +461,9 @@ export async function restoreCodexSessionItems(
         const id=typeof entry.item.id==="string"?entry.item.id:`${entry.item.type}-${entry.turnId}`;
         const item=byId.get(id);return item?[item]:[];
       });
-      return {sessions:{...state.sessions,[sessionId]:{...current,items:mergeCanonicalItemOrder(current.items, ordered)}}};
+      const canonicalIds=new Set(ordered.map(item=>item.id));
+      const live=current.items.filter(item=>seenBeforeRead.has(item.id)||!canonicalIds.has(item.id));
+      return {sessions:{...state.sessions,[sessionId]:{...current,items:mergeCanonicalItemOrder(live, ordered)}}};
     });
     useCodexSessionStore.setState(state => {
       const current = state.sessions[sessionId];
