@@ -60,11 +60,13 @@ createInterface({ input: process.stdin }).on("line", (line) => {
           },
         });
       }
-      if (
-        process.env.SOFIA_FIXTURE_BACKGROUND_TERMINAL === "1" &&
-        process.env.SOFIA_FIXTURE_BACKGROUND_TERMINAL_FAIL === "1"
-      ) {
-        // Model a dev server that dies on its own after starting.
+      // Model a dev server that dies on its own. `in-turn` dies before its turn
+      // ends (a result the agent already saw); `after-turn` dies once the turn
+      // is over, i.e. a resource that outlived its turn.
+      const failBackground = process.env.SOFIA_FIXTURE_BACKGROUND_TERMINAL === "1"
+        ? process.env.SOFIA_FIXTURE_BACKGROUND_TERMINAL_FAIL
+        : undefined;
+      const killBackground = () => {
         backgroundTerminals.delete("1234");
         send({
           method: "item/completed",
@@ -83,10 +85,12 @@ createInterface({ input: process.stdin }).on("line", (line) => {
             },
           },
         });
-      }
+      };
+      if (failBackground === "in-turn") killBackground();
       if (process.env.SOFIA_FIXTURE_COMPLETE_BEFORE_START_REPLY === "1") {
         send({ method: "turn/completed", params: { threadId: p.threadId, turn: { id: "turn-active", status: "completed" } } });
       }
+      if (failBackground === "after-turn") killBackground();
       result = { turn: { id: "turn-active" } };
       break;
     case "thread/backgroundTerminals/list":
@@ -173,6 +177,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       result = { thread: { id: "forked-1" } };
       break;
     }
+    // Every engine start pushes the workspace's extra skill roots (an empty
+    // list when there are none) before any thread is touched.
+    case "skills/extraRoots/set": break;
     default: return send({ id, error: { code: -32601, message: `unexpected method ${method}` } });
   }
   send({ id, result });

@@ -6,6 +6,9 @@ import { test } from "@sofia/testkit";
 const messageListPath = fileURLToPath(
   new URL("../../apps/app/src/components/chat/message-list.tsx", import.meta.url),
 );
+const liveElapsedPath = fileURLToPath(
+  new URL("../../apps/app/src/components/chat/use-live-elapsed.ts", import.meta.url),
+);
 const sessionSurfacePath = fileURLToPath(
   new URL("../../apps/app/src/react-app/domains/session/surface/session-surface.tsx", import.meta.url),
 );
@@ -49,13 +52,20 @@ test("an assistant turn renders as a single work block", () => {
   const source = readFileSync(messageListPath, "utf8");
 
   expect(source).toContain("function TurnWorkBlock(");
-  expect(source).toContain("function useLiveElapsed(");
+  // The live clock lives in its own hook module, and the work block still
+  // drives its elapsed time from it.
+  expect(source).toContain('import { useLiveElapsed } from "@/components/chat/use-live-elapsed"');
+  expect(source).toContain("useLiveElapsed(timing.startedAt");
+  expect(readFileSync(liveElapsedPath, "utf8")).toContain("export function useLiveElapsed(");
   // The per-item fold label and the separate completed-run component are gone.
   expect(source).not.toContain("CompletedStepRun");
   expect(source).not.toContain("COLLAPSED_STEP_RUN_MIN_ROWS");
   // The block owns the whole turn: commentary, milestones and detail all render
   // inside the disclosure, and only the answer is rendered outside it.
-  expect(source).toContain("workItems.map(renderWorkEntry)");
+  // Long live turns show a window of the latest steps with an "N earlier steps"
+  // expander, but every visible entry still renders through the same work rows.
+  expect(source).toContain("windowLiveWork(workItems,");
+  expect(source).toContain("liveWindow.visible.map(renderWorkEntry)");
   expect(source).toContain('data-final-answer=""');
   // The disclosure's children are work rows, not transcript messages: reusing
   // `MessageComponent` inside the block is what made each progress update carry
