@@ -57,26 +57,17 @@ Do not use the generic `daytona create https://github.com/RuutChatCSM/sofia-desk
 flow for Electron/noVNC tests. The default resource size is too small and the
 generic image path does not guarantee the desktop stack we need.
 
-## Quick start with Daytona server
+## Daytona with a cloud server
 
-```bash
-bash .devcontainer/create-daytona-sofia-server-snapshot.sh  # one-time / refresh when deps change
-bash .devcontainer/test-server-on-daytona.sh [branch-or-commit]
-```
-
-The server helper creates a separate public Daytona sandbox for the Den stack:
-MySQL, Den API, Den Web, and the worker proxy. It prints public preview URLs and
-the exact Electron command to point a desktop sandbox at that server:
+The Den server stack moved to `sofia-cloud`, so this repository no longer boots
+a Den server sandbox. Point a desktop sandbox at a running sofia-cloud
+environment instead:
 
 ```bash
 bash .devcontainer/test-on-daytona.sh [branch-or-commit] \
-  --den-base-url https://3005-...daytonaproxy... \
-  --den-api-base-url https://8788-...daytonaproxy...
+  --den-base-url <DEN_WEB_URL> \
+  --den-api-base-url <DEN_API_URL>
 ```
-
-This keeps the architecture simple: the server sandbox owns cloud auth, orgs,
-policies, workers, and persistence; the Electron sandbox stays a real desktop
-client and talks to the server through public Daytona preview URLs.
 
 ## How it works
 

@@ -33,10 +33,10 @@ pnpm release:review         # sanity: placeholders intact, engine pin present
    what electron-builder, `app.getVersion()`, the Vite renderer bundle, and
    the `sofia-server` npm publish all read.
 5. `publish-release` flips the draft public once required assets exist. From
-   that moment den-api serves the new version to orgs: it reads published
-   releases from the GitHub Releases API at runtime
-   (`ee/apps/den-api/src/desktop-releases.ts`) — prereleases and drafts are
-   excluded, so a rollback demotion removes a version immediately.
+   that moment sofia-cloud serves the new version to orgs: it reads published
+   releases from the GitHub Releases API at runtime (`Releases::LatestResolver`
+   in the `sofia-cloud` repository). Prereleases and drafts are excluded, so a
+   rollback demotion removes a version immediately.
 
 ## Prerequisites
 
@@ -171,11 +171,7 @@ gh release view vX.Y.Z --repo RuutChatCSM/sofia-desktop   # published, not draft
 | What's the latest? | `gh release view --json tagName` |
 | What commit is vX.Y.Z? | `git rev-parse vX.Y.Z` |
 | What version is this checkout? | `git describe --tags` (package.json says `0.0.0-dev` on purpose) |
-| Oldest supported desktop version? | `MIN_SUPPORTED_DESKTOP_VERSION` — committed policy in `scripts/release/generate-desktop-versions.mjs` |
-
-`ee/apps/den-api/src/generated/desktop-versions.ts` is a cold-start/offline
-fallback snapshot only; refresh it occasionally with
-`node scripts/release/generate-desktop-versions.mjs --version <latest>`.
+| Oldest supported desktop version? | `MIN_SUPPORTED_DESKTOP_VERSION` in `sofia-cloud`'s `Releases::LatestResolver` |
 
 ## Troubleshooting
 

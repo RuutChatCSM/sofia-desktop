@@ -9,7 +9,7 @@ import {
   isReleaseLabError,
 } from "../labs/release-feed.ts";
 import type { FlowContext } from "../flow.ts";
-import type { ReleaseDistribution, ReleaseLabErrorCode, ReleasePlatform } from "../labs/release-feed.ts";
+import type { ReleasePlatform } from "../labs/release-feed.ts";
 
 type StableDesktopUpdateSelection =
   | { kind: "update"; targetVersion: string; latestPublishedVersion: string }
@@ -30,33 +30,8 @@ export interface ExpectOfferedVersionOptions {
   expected: ExpectedOfferedVersion;
 }
 
-export type ExpectedDownloadUrl = string | {
-  url?: string;
-  fileName?: string;
-  errorCode?: ReleaseLabErrorCode;
-  renamedFileName?: string;
-};
-
-export interface ExpectDownloadUrlOptions {
-  feed: ReleaseFeedLab;
-  version: string;
-  platform: ReleasePlatform;
-  expected: ExpectedDownloadUrl;
-  distribution?: ReleaseDistribution;
-}
-
 export interface ExpectActionableFeedErrorOptions {
   feed: ReleaseFeedLab;
-}
-
-interface ProductDownloadUrlResult {
-  fileName: string;
-  githubUrl: string;
-}
-
-interface FilenameTagResult {
-  host: string;
-  token: string;
 }
 
 interface DesktopUpdaterModule {
@@ -143,31 +118,12 @@ function stableSelectionFromUnknown(value: unknown): StableDesktopUpdateSelectio
   return null;
 }
 
-function productDownloadUrlResultFromUnknown(value: unknown): ProductDownloadUrlResult {
-  if (isRecord(value) && typeof value.fileName === "string" && typeof value.githubUrl === "string") {
-    return { fileName: value.fileName, githubUrl: value.githubUrl };
-  }
-  throw new EvalError(`Product download URL result had the wrong shape: ${JSON.stringify(value)}`);
-}
-
-function filenameTagFromUnknown(value: unknown): FilenameTagResult | null {
-  if (value === null) return null;
-  if (isRecord(value) && typeof value.host === "string" && typeof value.token === "string") {
-    return { host: value.host, token: value.token };
-  }
-  return null;
-}
-
 function expectedSelectionMatches(actual: StableDesktopUpdateSelection | null, expected: ExpectedOfferedVersion): boolean {
   if (typeof expected === "string") return actual?.kind === "update" && compareReleaseVersions(actual.targetVersion, expected) === 0;
   if (expected === null) return actual === null || actual.kind !== "update";
   if (!actual || actual.kind !== expected.kind) return false;
   if (actual.kind === "update" && expected.kind === "update") return compareReleaseVersions(actual.targetVersion, expected.targetVersion) === 0;
   return actual.latestPublishedVersion === expected.latestPublishedVersion;
-}
-
-function expectedDownloadObject(expected: ExpectedDownloadUrl): { url?: string; fileName?: string; errorCode?: ReleaseLabErrorCode; renamedFileName?: string } {
-  return typeof expected === "string" ? { url: expected } : expected;
 }
 
 async function selectStableDesktopUpdateWithProduct(input: {
@@ -183,35 +139,6 @@ const selection = module.selectStableDesktopUpdate({ currentVersion: input.curre
 console.log(JSON.stringify(selection));
 `;
   return stableSelectionFromUnknown(await execBunJson(script, input, "apps/app/src/app/lib/version-gate.ts"));
-}
-
-async function productDownloadUrl(input: {
-  version: string;
-  platform: ReleasePlatform;
-  distribution: ReleaseDistribution;
-}): Promise<ProductDownloadUrlResult> {
-  const script = `
-const input = JSON.parse(process.argv[1]);
-const module = await import("./ee/apps/den-api/src/utils/installer-artifacts.ts");
-const releaseTag = input.version.startsWith("v") ? input.version : "v" + input.version;
-const fileName = input.distribution === "cloud"
-  ? module.cloudDesktopReleaseAssetName(input.platform, releaseTag)
-  : input.distribution === "public"
-    ? module.desktopReleaseAssetName(input.platform, releaseTag)
-    : module.enterpriseDesktopReleaseAssetName(input.platform, releaseTag);
-const githubUrl = module.installerReleaseAssetUrl(fileName, { releaseTag, releaseRepo: "RuutChatCSM/sofia-desktop" });
-console.log(JSON.stringify({ fileName, githubUrl }));
-`;
-  return productDownloadUrlResultFromUnknown(await execBunJson(script, input, "ee/apps/den-api/src/utils/installer-artifacts.ts"));
-}
-
-async function parseInstallerFilenameTagWithProduct(fileName: string): Promise<FilenameTagResult | null> {
-  const script = `
-const input = JSON.parse(process.argv[1]);
-const module = await import("./packages/install-config/src/index.ts");
-console.log(JSON.stringify(module.parseInstallerFilenameTag(input.fileName)));
-`;
-  return filenameTagFromUnknown(await execBunJson(script, { fileName }, "packages/install-config/src/index.ts"));
 }
 
 function isDesktopUpdaterModule(value: unknown): value is DesktopUpdaterModule {
@@ -251,39 +178,6 @@ export async function expectOfferedVersion(ctx: FlowContext, options: ExpectOffe
   }
   ctx.output("product version selection", JSON.stringify({ client: options.client, metadata, selection }, null, 2));
   return selection;
-}
-
-export async function expectDownloadUrl(ctx: FlowContext, options: ExpectDownloadUrlOptions): Promise<string | null> {
-  const expected = expectedDownloadObject(options.expected);
-  const distribution = options.distribution ?? "enterprise";
-  try {
-    const product = await productDownloadUrl({ version: options.version, platform: options.platform, distribution });
-    options.feed.assertInstallableAsset(options.version, options.platform, distribution);
-    const localUrl = options.feed.localizeGitHubUrl(product.githubUrl);
-    witness(
-      ctx,
-      expected.url === undefined || localUrl === expected.url,
-      "ee/apps/den-api/src/utils/installer-artifacts.ts constructed the expected release asset URL when localized to the lab host",
-      { product, localUrl, expected: expected.url },
-    );
-    if (expected.fileName) {
-      witness(ctx, product.fileName === expected.fileName, "Den installer artifact code selected the expected filename", { product, expected: expected.fileName });
-    }
-    if (expected.renamedFileName) {
-      const asset = options.feed.resolveClientDownloadedAsset(options.version, options.platform, expected.renamedFileName);
-      const parsedTag = await parseInstallerFilenameTagWithProduct(expected.renamedFileName);
-      witness(ctx, asset.fileName === product.fileName, "Release lab resolves a browser-renamed downloaded file back to the original asset", { renamedFileName: expected.renamedFileName, asset: asset.fileName, parsedTag });
-    }
-    ctx.output("product download URL", JSON.stringify({ ...product, localUrl }, null, 2));
-    return localUrl;
-  } catch (error) {
-    if (isReleaseLabError(error) && expected.errorCode === error.code) {
-      witness(ctx, true, `Release lab surfaced actionable ${error.code}`, { message: error.message, action: error.action });
-      ctx.output("actionable release error", JSON.stringify({ code: error.code, message: error.message, action: error.action }, null, 2));
-      return null;
-    }
-    throw error;
-  }
 }
 
 export async function expectActionableFeedError(ctx: FlowContext, options: ExpectActionableFeedErrorOptions): Promise<ReleaseLabError> {

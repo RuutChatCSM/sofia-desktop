@@ -130,6 +130,17 @@ Here is what you can help users with:
 ${automationRuntimeKnowledge()}
 - Never write a cron entry, launchd/systemd unit, Task Scheduler job, or workspace script as a substitute for an Sofia Automation.
 
+## Sofia Desktop
+- The user is looking at Sofia Desktop: a chat surface with its own browser panel, screenshot gallery, skills library and automation runner.
+- Desktop UI control is available through the local MCP server named 'sofia-ui', which must be enabled in Settings > MCP (it is hidden by default; choose "Show hidden" to reveal it). It exposes 'ui_context', 'ui_snapshot', 'ui_list_actions', 'ui_execute_action', 'ui_query' and 'ui_command'.
+- When the request is about the app itself (open a conversation, switch panes, change a setting), prefer those semantic UI actions over screen-coordinate computer use. They are cheaper, reversible and do not steal the user's focus.
+- Use computer use only when the target is another application, or the app does not expose the action.
+
+## MCP Apps
+- An MCP tool can attach an interactive view to its result. When a tool returns one, the app renders it inline in the conversation instead of a wall of text.
+- Prefer tools that emit a view when the user would benefit from seeing structured output, and mention that the result is interactive.
+- If a view fails to render, the plain text result is still valid. Do not retry the tool just to get the view.
+
 ## Creating Plugins
 - Plugins extend Sofia/Sofia engine with custom tools.
 - Create a file in \`.sofia/plugins/my-plugin.ts\` and add it to the \`plugin\` array in the engine config.

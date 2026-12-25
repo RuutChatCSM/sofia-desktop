@@ -1,6 +1,4 @@
 import { execFile } from "node:child_process";
-import { constants } from "node:fs";
-import { access, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -31,12 +29,8 @@ async function run(command: string, args: string[], cwd = REPO_ROOT, timeout = 2
   });
 }
 
-async function readable(path: string): Promise<boolean> {
-  return access(path, constants.R_OK).then(() => true).catch(() => false);
-}
-
 async function prepareLocal(): Promise<StackPreparation> {
-  console.error("[sofia/evals] preparing shared local Den and Electron runtime once...");
+  console.error("[sofia/evals] preparing shared local Electron runtime once...");
   const runtimeBuilds = [
     "@sofia/email",
     "@sofia/install-config",
@@ -46,24 +40,13 @@ async function prepareLocal(): Promise<StackPreparation> {
     "@sofia/headless-threads",
   ].map((pkg) => run("pnpm", ["--filter", pkg, "build"]));
   await Promise.all(runtimeBuilds);
-  await run("pnpm", ["--filter", "@sofia-ee/den-db", "build"]);
 
   await Promise.all([
     run("pnpm", ["--filter", "@sofia/ui", "build"]),
-    run("pnpm", ["--filter", "@sofia-ee/utils", "build"]),
     run(process.execPath, [join(REPO_ROOT, "apps/desktop/scripts/prepare-sidecar.mjs"), "--force", "--outdir", join(REPO_ROOT, "apps/desktop/resources/sidecars")], join(REPO_ROOT, "apps/desktop"), 45 * 60 * 1_000),
     run(process.execPath, [join(REPO_ROOT, "apps/desktop/scripts/prepare-computer-use-helper.mjs"), "--force", "--outdir", join(REPO_ROOT, "apps/desktop/resources/helpers")], join(REPO_ROOT, "apps/desktop")),
   ]);
 
-  const nextEnvPath = join(REPO_ROOT, "ee/apps/den-web/next-env.d.ts");
-  const hadNextEnv = await readable(nextEnvPath);
-  const nextEnv = hadNextEnv ? await readFile(nextEnvPath) : null;
-  try {
-    await run("pnpm", ["--filter", "@sofia-ee/den-web", "build"]);
-  } finally {
-    if (nextEnv) await writeFile(nextEnvPath, nextEnv);
-    else if (!hadNextEnv) await rm(nextEnvPath, { force: true });
-  }
   return { kind: "local", runtimePrepared: true, electronPrepared: true };
 }
 
