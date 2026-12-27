@@ -3,9 +3,11 @@ name: Sofia Tests
 on:
   pull_request:
     branches:
+      - main
       - dev
   push:
     branches:
+      - main
       - dev
       - "feat/**"
   workflow_dispatch:
@@ -20,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, macos-14]
+        os: [ubuntu-22.04, macos-15]
 
     steps:
       - name: Checkout

@@ -275,7 +275,18 @@ describe("session transcript sync", () => {
   test("keeps longer live text when an idle snapshot lags the event stream", () => {
     getReactQueryClient().setQueryData(transcriptKey("workspace-a", "session-a"), [
       uiMessage("msg-user", "user", "hello"),
-      uiMessage("msg-assistant", "assistant", "finished answer"),
+      {
+        id: "msg-assistant",
+        role: "assistant",
+        // Streamed blocks carry the engine's part id, which is how the merge
+        // knows this is the same block the snapshot has.
+        parts: [{
+          type: "text",
+          text: "finished answer",
+          state: "done",
+          providerMetadata: { engine: { partId: "part_msg-assistant" } },
+        }],
+      },
     ]);
 
     seedSessionState("workspace-a", snapshotWithMessages([

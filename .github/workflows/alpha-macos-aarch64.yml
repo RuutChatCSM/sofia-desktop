@@ -55,7 +55,7 @@ concurrency:
 jobs:
   publish-alpha-macos-aarch64:
     name: Build + Publish alpha (aarch64-apple-darwin)
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 180
 
     env:

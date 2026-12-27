@@ -192,8 +192,10 @@ describe("passive runtime Sofia engine config inspection", () => {
         config: {},
       });
       expect(await inspectRuntimeWorkspaceEngineConfig(config, WORKSPACE_ID)).toEqual({});
+      // The ordinary reader has no size limit and keeps settings it doesn't know.
       expect(await readRuntimeWorkspaceEngineConfig(config, WORKSPACE_ID)).toEqual({
         default_agent: "sofia",
+        padding: "x".repeat(1024 * 1024),
       });
     });
   });

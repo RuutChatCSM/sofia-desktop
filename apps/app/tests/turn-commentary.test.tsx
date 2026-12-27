@@ -221,16 +221,19 @@ describe("one assistant turn, one work grouping", () => {
 
   test("a turn that never answers promotes its terminal note instead of opening the trace", () => {
     // A completed turn whose only prose is commentary. The last thing Sofia said
-    // is promoted to the answer so it cannot be hidden, while the earlier
-    // progress notes fold away with the rest of the narrative — leaving a
-    // 75-item execution trace expanded to find one sentence is the alternative,
-    // and it is worse.
+    // is promoted to the answer so it cannot be hidden, while the work rows fold
+    // away and the earlier notes stay as the short digest under the header.
     const markup = renderList([userMessage, ...narrative]);
 
     expect((markup.match(/data-assistant-turn/g) ?? []).length).toBe(1);
     expect(markup).toContain(closing);
+    expect((markup.match(/data-work-entry/g) ?? []).length).toBe(0);
+    // The digest keeps each note's first sentence, in order.
+    const opening = "Understood—no page tint.";
     expect(markup).not.toContain(first);
-    expect(markup).not.toContain(second);
+    expect(markup.indexOf(opening)).toBeGreaterThan(-1);
+    expect(markup.indexOf(second)).toBeGreaterThan(markup.indexOf(opening));
+    expect(markup.indexOf(closing)).toBeGreaterThan(markup.indexOf(second));
     // Collapsed, like any finished turn, rather than forced open.
     expect(markup).toContain('data-turn-work-header="done"');
   });

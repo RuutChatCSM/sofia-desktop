@@ -100,9 +100,9 @@ describe("turn presentation", () => {
     expect(presentation.answerItems.map((item) => item.message.id)).toEqual(["m2"]);
   });
 
-  test("reasoning inside a run of tool events does not fragment the run", () => {
-    // A command, a thought, another command: one aggregate row, and the reasoning
-    // follows it rather than splitting it in two.
+  test("reasoning between tool events stays between the calls it separates", () => {
+    // A command, a thought, another command. The recorded order is kept here;
+    // folding short thoughts into one run is the timeline's job when it renders.
     const items = [
       message("m1", [bash("c1")]),
       message("m2", [{ type: "reasoning", text: "checking", state: "done" }]),
@@ -112,9 +112,10 @@ describe("turn presentation", () => {
 
     const presentation = deriveTurnPresentation(items, true);
 
-    expect(presentation.work.map((entry) => entry.kind)).toEqual(["milestone", "thought"]);
-    const milestone = presentation.work[0];
-    expect(milestone?.kind === "milestone" && milestone.parts).toHaveLength(2);
+    expect(presentation.work.map((entry) => entry.kind)).toEqual(["milestone", "thought", "milestone"]);
+    for (const milestone of [presentation.work[0], presentation.work[2]]) {
+      expect(milestone?.kind === "milestone" && milestone.parts).toHaveLength(1);
+    }
     const thought = presentation.work[1];
     expect(thought?.kind === "thought" && thought.text).toBe("checking");
   });

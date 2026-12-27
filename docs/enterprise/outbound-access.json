@@ -67,7 +67,7 @@
       "host": "sofia.ruut.chat",
       "kind": "fetched",
       "components": ["desktop", "renderer", "bootstrap"],
-      "purpose": "Hosted Sofia Cloud web origin; the desktop derives Den API and MCP calls from this base URL.",
+      "purpose": "Hosted Sofia Cloud web origin; the desktop derives Den API and MCP calls from this base URL. Also hosts documentation, feedback, and support links.",
       "requirement": "required-for-cloud",
       "blockedEffect": "Hosted Cloud sign-in, org settings, marketplace, and remote workspace flows cannot load.",
       "override": "desktop base URL (self-hosted Den replaces this host)"
@@ -262,15 +262,6 @@
       "override": null
     },
     {
-      "host": "engine.ai",
-      "kind": "fetched",
-      "components": ["desktop", "renderer", "server"],
-      "purpose": "Fallback Sofia installer command plus Sofia auth/docs links and config schema identifiers.",
-      "requirement": "optional",
-      "blockedEffect": "Guided fallback Sofia installation and Sofia web links fail; packaged builds still use bundled Sofia.",
-      "override": null
-    },
-    {
       "host": "sofia.dev",
       "kind": "link-only",
       "components": ["renderer"],
@@ -278,15 +269,6 @@
       "requirement": "optional",
       "blockedEffect": "Those external support links will not open.",
       "override": null
-    },
-    {
-      "host": "sofia.ruut.chat",
-      "kind": "link-only",
-      "components": ["desktop", "renderer"],
-      "purpose": "Documentation, feedback, support, and sample Sofia links.",
-      "requirement": "optional",
-      "blockedEffect": "Documentation or feedback links do not open; core app networking is unaffected.",
-      "override": "VITE_SOFIA_FEEDBACK_URL for the feedback link only"
     },
     {
       "host": "raw.githubusercontent.com",
@@ -340,6 +322,150 @@
       "purpose": "Google profile, Calendar, and Drive API calls for Google Workspace connections.",
       "requirement": "opt-in",
       "blockedEffect": "Google profile, Calendar, and Drive actions fail for connected Google Workspace accounts.",
+      "override": null
+    },
+    {
+      "host": "api.anthropic.com",
+      "kind": "fetched",
+      "components": ["server"],
+      "purpose": "Anthropic model API, used when the user connects Anthropic with their own key.",
+      "requirement": "opt-in",
+      "blockedEffect": "Anthropic models cannot be used or listed.",
+      "override": "provider base URL setting"
+    },
+    {
+      "host": "api.cerebras.ai",
+      "kind": "fetched",
+      "components": ["server"],
+      "purpose": "Cerebras model API, used when the user connects Cerebras with their own key.",
+      "requirement": "opt-in",
+      "blockedEffect": "Cerebras models cannot be used or listed.",
+      "override": "provider base URL setting"
+    },
+    {
+      "host": "api.cohere.com",
+      "kind": "fetched",
+      "components": ["server"],
+      "purpose": "Cohere model API, used when the user connects Cohere with their own key.",
+      "requirement": "opt-in",
+      "blockedEffect": "Cohere models cannot be used or listed.",
+      "override": "provider base URL setting"
+    },
+    {
+      "host": "api.deepseek.com",
+      "kind": "fetched",
+      "components": ["server"],
+      "purpose": "DeepSeek model API, used when the user connects DeepSeek with their own key.",
+      "requirement": "opt-in",
+      "blockedEffect": "DeepSeek models cannot be used or listed.",
+      "override": "provider base URL setting"
+    },
+    {
+      "host": "api.fireworks.ai",
+      "kind": "fetched",
+      "components": ["server"],
+      "purpose": "Fireworks AI model API, used when the user connects Fireworks AI with their own key.",
+      "requirement": "opt-in",
+      "blockedEffect": "Fireworks AI models cannot be used or listed.",
+      "override": "provider base URL setting"
+    },
+    {
+      "host": "api.groq.com",
+      "kind": "fetched",
+      "components": ["server"],
+      "purpose": "Groq model API, used when the user connects Groq with their own key.",
+      "requirement": "opt-in",
+      "blockedEffect": "Groq models cannot be used or listed.",
+      "override": "provider base URL setting"
+    },
+    {
+      "host": "api.mistral.ai",
+      "kind": "fetched",
+      "components": ["server"],
+      "purpose": "Mistral model API, used when the user connects Mistral with their own key.",
+      "requirement": "opt-in",
+      "blockedEffect": "Mistral models cannot be used or listed.",
+      "override": "provider base URL setting"
+    },
+    {
+      "host": "api.perplexity.ai",
+      "kind": "fetched",
+      "components": ["server"],
+      "purpose": "Perplexity model API, used when the user connects Perplexity with their own key.",
+      "requirement": "opt-in",
+      "blockedEffect": "Perplexity models cannot be used or listed.",
+      "override": "provider base URL setting"
+    },
+    {
+      "host": "api.together.xyz",
+      "kind": "fetched",
+      "components": ["server"],
+      "purpose": "Together AI model API, used when the user connects Together AI with their own key.",
+      "requirement": "opt-in",
+      "blockedEffect": "Together AI models cannot be used or listed.",
+      "override": "provider base URL setting"
+    },
+    {
+      "host": "api.x.ai",
+      "kind": "fetched",
+      "components": ["server"],
+      "purpose": "xAI model API, used when the user connects xAI with their own key.",
+      "requirement": "opt-in",
+      "blockedEffect": "xAI models cannot be used or listed.",
+      "override": "provider base URL setting"
+    },
+    {
+      "host": "api.xiaomimimo.com",
+      "kind": "fetched",
+      "components": ["server"],
+      "purpose": "Xiaomi MiMo model API, used when the user connects Xiaomi MiMo with their own key.",
+      "requirement": "opt-in",
+      "blockedEffect": "Xiaomi MiMo models cannot be used or listed.",
+      "override": "provider base URL setting"
+    },
+    {
+      "host": "generativelanguage.googleapis.com",
+      "kind": "fetched",
+      "components": ["server"],
+      "purpose": "Google Gemini model API, used when the user connects Google Gemini with their own key.",
+      "requirement": "opt-in",
+      "blockedEffect": "Google Gemini models cannot be used or listed.",
+      "override": "provider base URL setting"
+    },
+    {
+      "host": "openrouter.ai",
+      "kind": "fetched",
+      "components": ["server"],
+      "purpose": "OpenRouter model API, used when the user connects OpenRouter with their own key.",
+      "requirement": "opt-in",
+      "blockedEffect": "OpenRouter models cannot be used or listed.",
+      "override": "provider base URL setting"
+    },
+    {
+      "host": "opencode.ai",
+      "kind": "fetched",
+      "components": ["server"],
+      "purpose": "Upstream for the built-in \"Sofia Free\" models, and the list of which free models are available.",
+      "requirement": "optional",
+      "blockedEffect": "Sofia Free models are unavailable; providers the user connected are unaffected.",
+      "override": "free-tier document served by Sofia Cloud"
+    },
+    {
+      "host": "release.ruut.chat",
+      "kind": "subprocess",
+      "components": ["desktop"],
+      "purpose": "Sofia engine install script, fetched and piped to a shell when the pinned engine binary is missing.",
+      "requirement": "required-in-practice",
+      "blockedEffect": "The Sofia engine cannot be installed when the bundled copy is missing.",
+      "override": "bundled engine or an engine already on PATH"
+    },
+    {
+      "host": "sofia-models.ruut.chat",
+      "kind": "fetched",
+      "components": ["server"],
+      "purpose": "Sofia-hosted model catalog, tried before models.dev.",
+      "requirement": "optional",
+      "blockedEffect": "The catalog falls back to models.dev.",
       "override": null
     }
   ]

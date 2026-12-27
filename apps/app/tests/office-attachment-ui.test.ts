@@ -45,9 +45,11 @@ describe("Office attachment UI affordances", () => {
       },
     ]);
 
-    const docx = artifacts.find((artifact) => artifact.path === "artifacts/quarterlybrief.docx");
-    const pptx = artifacts.find((artifact) => artifact.path === "artifacts/launchroadmap.pptx");
+    const docx = artifacts.find((artifact) => artifact.id === "artifacts/quarterlybrief.docx");
+    const pptx = artifacts.find((artifact) => artifact.id === "artifacts/launchroadmap.pptx");
 
+    // The id ignores case; the path keeps it, so the file opens on any disk.
+    expect(docx?.path).toBe("artifacts/QuarterlyBrief.docx");
     expect(docx?.type).toBe("document");
     expect(docx?.legacy_target.preview).toBe("document");
     expect(pptx?.type).toBe("slides");

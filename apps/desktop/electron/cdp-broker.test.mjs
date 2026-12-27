@@ -207,6 +207,13 @@ describe("createCdpBroker", () => {
         responses.push(JSON.parse(String(data)));
       });
 
+      // The first move on a page only places the cursor, so there is somewhere
+      // to travel from.
+      ws.send(JSON.stringify({
+        id: 49,
+        method: "Input.dispatchMouseEvent",
+        params: { type: "mouseMoved", x: 10, y: 10, button: "none", buttons: 0 },
+      }));
       // Puppeteer click pattern: a big mouseMoved jump, then the press.
       ws.send(JSON.stringify({
         id: 50,

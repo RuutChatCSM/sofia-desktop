@@ -222,7 +222,7 @@ describe("discoverProviderModels", () => {
           base_url: "https://api.deepseek.com",
           wire_api: "chatcompletions",
           name: "DeepSeek",
-          models: [{ id: "deepseek-v4-pro", name: "DeepSeek V4 Pro", reasoning: true }],
+          models: [{ id: "deepseek-v4-pro", name: "DeepSeek V4 Pro", reasoning: true, contextWindow: 128_000 }],
         },
       },
     }, { env });
@@ -242,7 +242,7 @@ describe("discoverProviderModels", () => {
     const file = await discoverProviderModels({ env, fetchImpl });
     expect(requests).toEqual(["https://api.xiaomimimo.com/v1/models"]);
     expect(file.providers.xiaomi.models.map((model) => model.id)).toEqual(["mimo-v2.5", "mimo-v2.5-pro"]);
-    // A provider that already has a catalog is never probed or rewritten.
+    // A provider whose models and context limits are known is never probed.
     expect(file.providers.deepseek.models.map((model) => model.id)).toEqual(["deepseek-v4-pro"]);
 
     // The resolved catalog is persisted so later reads do not re-fetch.

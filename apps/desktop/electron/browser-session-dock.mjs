@@ -39,16 +39,17 @@ export const SESSION_DOCK_HIDE_DEBOUNCE_MS = 160;
 
 /** @param {unknown} value */
 export function normalizeSessionDockCorner(value) {
-  return SESSION_DOCK_CORNERS.includes(value) ? value : SESSION_DOCK_DEFAULT_LAYOUT.corner;
+  return typeof value === "string" && SESSION_DOCK_CORNERS.includes(value) ? value : SESSION_DOCK_DEFAULT_LAYOUT.corner;
 }
 
 /** @param {unknown} value */
 export function normalizeSessionDockSize(value) {
-  return SESSION_DOCK_SIZES.includes(value) ? value : SESSION_DOCK_DEFAULT_LAYOUT.size;
+  return typeof value === "string" && SESSION_DOCK_SIZES.includes(value) ? value : SESSION_DOCK_DEFAULT_LAYOUT.size;
 }
 
 /** @param {unknown} value */
 export function normalizeSessionDockLayout(value) {
+  /** @type {{ collapsed?: unknown, corner?: unknown, size?: unknown }} */
   const candidate = value && typeof value === "object" ? value : {};
   // Older profiles stored a boolean; treat a collapsed dock as the bubble.
   const legacySize = candidate.collapsed === true ? "bubble" : undefined;
@@ -139,6 +140,7 @@ export function nearestSessionDockCorner(input) {
  * @param {unknown} value
  */
 export function normalizeSessionDockTarget(value) {
+  /** @type {{ workspaceId?: unknown, sessionId?: unknown, dark?: unknown }} */
   const candidate = value && typeof value === "object" ? value : {};
   const workspaceId = typeof candidate.workspaceId === "string" ? candidate.workspaceId.trim().slice(0, 200) : "";
   const sessionId = typeof candidate.sessionId === "string" ? candidate.sessionId.trim().slice(0, 200) : "";
@@ -203,9 +205,12 @@ export function sessionDockUrl(baseUrl, target, size) {
  *   setVisible?: (visible: boolean) => void,
  *   getBounds: () => DockRect,
  *   setBounds: (bounds: DockRect, options?: { animate?: boolean }) => void,
+ *   floating?: boolean,
+ *   reposition?: () => void,
+ *   close?: () => void,
  * }} DockView
  * @typedef {{
- *   getContentSize?: () => [number, number],
+ *   getContentSize?: () => number[],
  *   contentView: {
  *     children: unknown[],
  *     addChildView: (view: DockView) => void,
