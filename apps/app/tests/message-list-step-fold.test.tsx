@@ -125,11 +125,13 @@ describe("finished turn step fold (single Sofia engine message per turn)", () =>
     expect(markup).toContain("Worked for 4s");
     expect(markup).toContain("Done.");
 
-    // The aggregate summary is the *contents* of the block: inspectable, but
-    // folded away once the turn finishes.
-    expect(markup).not.toContain("Edited 1 file, ran 1 command");
-    // While it runs the block is open, and the same contents are there.
-    expect(renderList([userMessage, assistant], false, "streaming")).toContain("Edited 1 file, ran 1 command");
+    // Finished, the header sums the work up in a few words and the steps
+    // themselves fold away.
+    expect(markup).toContain("Edited a file, ran a command");
+    expect(markup).not.toContain("data-work-entry");
+    // While it runs the block is open and the steps are there.
+    expect(renderList([userMessage, assistant], false, "streaming")).toContain("data-work-entry");
+    expect(renderList([userMessage, assistant], false, "streaming")).toContain("Edited a file, ran a command");
   });
 
   test("reasoning between calls does not fragment the aggregate", () => {
@@ -153,11 +155,9 @@ describe("finished turn step fold (single Sofia engine message per turn)", () =>
     // Two commands are still one row: a thought between them does not split the
     // run.
     expect((markup.match(/Ran 2 commands/g) ?? []).length).toBe(1);
-    // The thoughts are a collapsed detail inside the work disclosure — one per
-    // part, at their place in the narrative — and collapsed by default, so the
-    // narrative reads as commentary and milestones rather than as the reasoning
-    // behind them.
-    expect((markup.match(/>Thought</g) ?? []).length).toBe(2);
+    // Short thoughts between the calls fold into one collapsed row ahead of the
+    // run they interrupted, instead of a "Thought" row for each.
+    expect((markup.match(/>Thought</g) ?? []).length).toBe(1);
   });
 });
 

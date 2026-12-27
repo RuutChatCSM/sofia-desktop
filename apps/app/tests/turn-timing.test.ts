@@ -83,9 +83,12 @@ describe("one clock per logical assistant turn", () => {
     expect(label(null)).toBe("Activity");
   });
 
-  test("a live turn is named by the operation, not by a duration", () => {
-    expect(label(null, true, "Running the app tests")).toBe("Running the app tests");
-    expect(label(null, true, "   ")).toBe("Working");
+  test("a live turn says how long it has been working, never a finished duration", () => {
+    // The current operation has its own row in the timeline.
+    expect(label(null, true, "Running the app tests")).toBe("Working");
+    const live = { isLive: true, durationMs: 90_000, formatDuration: (ms: number) => `${ms / 1000}s` };
+    expect(turnWorkLabel({ ...live, elapsedMs: 5_000 })).toBe("Working for 5s");
+    expect(turnWorkLabel({ ...live, elapsedMs: 400 })).toBe("Working");
     expect(label(null, true, null)).toBe("Working");
   });
 

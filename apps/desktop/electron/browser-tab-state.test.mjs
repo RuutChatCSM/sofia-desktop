@@ -495,7 +495,10 @@ describe("agent lease", () => {
 
     leases.pause(first.leaseId);
     assert.equal(leases.statusFor("tab_a").status, "paused");
-    leases.acquire("tab_a");
+    // The user has the tab: asking again must not take it back from them.
+    assert.equal(leases.acquire("tab_a").leaseId, first.leaseId);
+    assert.equal(leases.statusFor("tab_a").status, "paused");
+    leases.resume(first.leaseId);
     assert.equal(leases.statusFor("tab_a").status, "attached");
 
     leases.releaseTab("tab_a");

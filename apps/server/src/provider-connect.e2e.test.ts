@@ -38,8 +38,8 @@ const CATALOG_STUB = {
     env: ["DEEPSEEK_API_KEY"],
     api: "https://api.deepseek.com/v1",
     models: {
-      "deepseek-chat": { id: "deepseek-chat", name: "DeepSeek Chat" },
-      "deepseek-reasoner": { id: "deepseek-reasoner", name: "DeepSeek Reasoner" },
+      "deepseek-chat": { id: "deepseek-chat", name: "DeepSeek Chat", limit: { context: 128_000 } },
+      "deepseek-reasoner": { id: "deepseek-reasoner", name: "DeepSeek Reasoner", limit: { context: 128_000 } },
     },
   },
   openrouter: {
@@ -366,7 +366,7 @@ describe("model discovery at connect time", () => {
       "deepseek-reasoner",
     ]);
     // ...and the live /models probe is skipped, since the catalog already
-    // answered it. A provider that already has models is never re-probed.
+    // answered it. Only missing models or context limits need a probe.
     expect(requests.filter((url) => url.endsWith("/models"))).toEqual([]);
   });
 
