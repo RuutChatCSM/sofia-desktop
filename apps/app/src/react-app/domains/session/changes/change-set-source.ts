@@ -208,3 +208,38 @@ export function changeSetFromRepository(input: {
     ...(input.attributionUnavailable ? { attributed: false } : {}),
   };
 }
+
+/**
+ * A turn in a folder without git. Which files changed is known; how is not, so
+ * the set offers no counts, no review and no undo.
+ */
+export function changeSetFromFolder(
+  turn: { sessionId: string; turnId: string; startedAt: number; finalizedAt: number },
+  folder: { root: string; files: readonly { path: string; status: "added" | "modified" | "deleted" }[] },
+): TurnChangeSet {
+  return {
+    ...beginTurnChangeSet(turn),
+    folder: true,
+    finalizedAt: turn.finalizedAt,
+    repositories: [{
+      repositoryId: "folder", root: folder.root,
+      files: folder.files.map((file) => ({ ...file, additions: 0, deletions: 0, attributedToTurn: true })),
+    }],
+  };
+}
+
+/** Everything the folder saw, keeping the line counts Sofia's own edits recorded. */
+export function mergeFolderWithHints(folder: TurnChangeSet, hints: TurnChangeSet | null): TurnChangeSet {
+  const root = folder.repositories[0]?.root.replace(/\/$/, "") ?? "";
+  const known = new Map(hints?.repositories.flatMap((repository) => repository.files).map((file) => [
+    file.path.startsWith(`${root}/`) ? file.path.slice(root.length + 1) : file.path, file,
+  ]));
+  const repositories = folder.repositories.map((repository) => ({
+    ...repository,
+    files: repository.files.map((file) => {
+      const hint = known.get(file.path);
+      return hint ? { ...hint, ...file, additions: hint.additions, deletions: hint.deletions } : file;
+    }),
+  }));
+  return { ...folder, repositories, recordedCounts: hints?.recordedCounts === true && repositories.every((repository) => repository.files.every((file) => known.has(file.path))) };
+}

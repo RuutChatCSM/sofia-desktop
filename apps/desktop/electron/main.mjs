@@ -131,6 +131,7 @@ const {
   Notification: ElectronNotification,
   session,
   shell,
+  ShareMenu,
   systemPreferences,
 } = require("electron");
 const pty = require(["node", "pty"].join("-"));
@@ -2254,6 +2255,25 @@ const desktopCommandHandlers = {
       } catch {
         return null;
       }
+  },
+  // The picture Finder or Explorer shows for a file: a document's first page.
+  "__getFileThumbnail": async (event, ...args) => {
+      const target = String(args[0] ?? "").trim();
+      if (!path.isAbsolute(target) || process.platform === "linux" || !existsSync(target)) return null;
+      const width = Math.min(1024, Math.max(64, Math.round(Number(args[1]) || 640)));
+      try {
+        const image = await nativeImage.createThumbnailFromPath(target, { width, height: width });
+        return image.isEmpty() ? null : image.toDataURL();
+      } catch {
+        return null;
+      }
+  },
+  // The macOS share sheet, at the pointer.
+  "__shareFile": async (event, ...args) => {
+      const target = String(args[0] ?? "").trim();
+      if (process.platform !== "darwin" || !path.isAbsolute(target) || !existsSync(target)) return false;
+      new ShareMenu({ filePaths: [target] }).popup(mainWindow ? { window: mainWindow } : undefined);
+      return true;
   },
   "__applyBrandAppName": async (event, ...args) => {
     currentDisplayAppName = applyBrandAppName(

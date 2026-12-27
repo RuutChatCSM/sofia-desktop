@@ -42,6 +42,8 @@ export type RecordedTurnChanges = {
   finalizedAt: number;
   snapshot: WorkspaceChangesResponse;
   unavailable?: string;
+  /** What changed in a folder without git: which files, but not how. */
+  folder?: { root: string; files: { path: string; status: "added" | "modified" | "deleted" }[] };
 };
 
 export type CodexEvent =

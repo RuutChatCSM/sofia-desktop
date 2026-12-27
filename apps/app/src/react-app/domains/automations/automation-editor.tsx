@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { AUTOMATION_FREE_MODEL, type AutomationSchedule, type CreateAutomation } from "@sofia/types/automations"
 
 import { Button } from "@/components/ui/button"
@@ -66,6 +66,10 @@ export type AutomationEditorProps = {
   busy: boolean
   openModelPickerOnMount?: boolean
   submitLabel: string
+  /** Kept and run by this app, with no account involved. */
+  runsOnThisComputer?: boolean
+  /** Extra fields, shown above the name. */
+  children?: ReactNode
   onCancel: () => void
   onSave: (input: CreateAutomation) => Promise<void> | void
 }
@@ -153,6 +157,7 @@ export function AutomationEditor(props: AutomationEditorProps) {
         if (canSave && !props.busy) void props.onSave(input)
       }}
     >
+      {props.children}
       <div className="space-y-2">
         <Label htmlFor="automation-name">Name</Label>
         <Input
@@ -181,7 +186,7 @@ export function AutomationEditor(props: AutomationEditorProps) {
             setInput((current) => ({ ...current, instructions }))
           }}
         />
-        <p className="text-xs text-muted-foreground">Each claimed run starts a fresh task in your desktop Sofia runtime.</p>
+        <p className="text-xs text-muted-foreground">{props.runsOnThisComputer ? "Every run starts a new task you can open and reply to." : "Each claimed run starts a fresh task in your desktop Sofia runtime."}</p>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
@@ -280,7 +285,7 @@ export function AutomationEditor(props: AutomationEditorProps) {
             options={pickerOptions}
             query={modelQuery}
             setQuery={setModelQuery}
-            subtitle="Runs use this model and reasoning level in your desktop runtime."
+            subtitle={props.runsOnThisComputer ? "Every run uses this model and thinking level." : "Runs use this model and reasoning level in your desktop runtime."}
             target="default"
             current={{ providerID: input.model.providerId, modelID: input.model.modelId }}
             onSelect={(model) => {
@@ -303,7 +308,7 @@ export function AutomationEditor(props: AutomationEditorProps) {
       </div>
 
       <div className="rounded-xl border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
-        Sofia Cloud keeps the schedule and run history. Your signed-in desktop claims each occurrence and executes it with the selected model in its local Sofia runtime. If the desktop is unavailable before the claim deadline, the occurrence is recorded as missed.
+        {props.runsOnThisComputer ? "Runs while Sofia is open. If your computer was asleep, Sofia catches up on the latest run within 12 hours. Your permission setting still applies, so a run can wait for your approval." : <>Sofia Cloud keeps the schedule and run history. Your signed-in desktop claims each occurrence and executes it with the selected model in its local Sofia runtime. If the desktop is unavailable before the claim deadline, the occurrence is recorded as missed.</>}
       </div>
 
       <div className="flex justify-end gap-2">

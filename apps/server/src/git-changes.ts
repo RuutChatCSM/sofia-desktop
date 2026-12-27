@@ -284,7 +284,7 @@ export async function readWorkspaceChanges(
     files.push({
       path: entry.path,
       ...(entry.oldPath ? { oldPath: entry.oldPath } : {}),
-      status: stats?.binary ? "binary" : entry.status,
+      status: stats?.binary && entry.status !== "deleted" ? "binary" : entry.status,
       additions: stats?.additions ?? 0,
       deletions: stats?.deletions ?? 0,
       ...(fileHunks?.length ? { hunks: fileHunks } : {}),
@@ -639,7 +639,7 @@ export async function readTurnDelta(
     return {
       path: entry.path,
       ...(entry.oldPath ? { oldPath: entry.oldPath } : {}),
-      status: stats?.binary ? "binary" : entry.status,
+      status: stats?.binary && entry.status !== "deleted" ? "binary" : entry.status,
       additions: stats?.additions ?? 0,
       deletions: stats?.deletions ?? 0,
       ...(fileHunks?.length ? { hunks: fileHunks } : {}),

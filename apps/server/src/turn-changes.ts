@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { diffFolder, snapshotFolder, type FolderFileChange, type FolderSnapshot } from "./folder-changes.js";
 import { createGitRun, readTurnDeltaForRoot, snapshotWorkspaceTrees, type RepositoryBaseline, type RepositoryTurnDelta } from "./git-changes.js";
 
 export type TurnChangeRecord = {
@@ -12,12 +13,14 @@ export type TurnChangeRecord = {
   finalizedAt: number;
   snapshot: { revision: null; files: []; repositories: RepositoryTurnDelta[] };
   unavailable?: string;
+  /** What changed in a folder without git: which files, but not how. */
+  folder?: { root: string; files: FolderFileChange[] };
 };
 
 /** The files no longer match what the turn left behind, so nothing was touched. */
 export class TurnUndoConflictError extends Error {}
 
-type Baseline = { root: string; startedAt: number; repositories: RepositoryBaseline[] };
+type Baseline = { root: string; startedAt: number; repositories: RepositoryBaseline[]; folder?: FolderSnapshot };
 
 /** Captured before the engine can write; frozen before the next prompt can start. */
 export class TurnChangeTracker {
@@ -31,7 +34,9 @@ export class TurnChangeTracker {
     // Do not leave an earlier baseline available if this capture fails.
     this.baselines.delete(sessionId);
     try {
-      this.baselines.set(sessionId, { root, startedAt, repositories: await snapshotWorkspaceTrees(root) });
+      const repositories = await snapshotWorkspaceTrees(root);
+      const folder = repositories.length ? null : await snapshotFolder(root);
+      this.baselines.set(sessionId, { root, startedAt, repositories, ...(folder ? { folder } : {}) });
     } catch (error) {
       console.warn("[changes] baseline unavailable", sessionId, error);
     }
@@ -47,7 +52,12 @@ export class TurnChangeTracker {
       snapshot: { revision: null, files: [], repositories: [] },
     };
     try {
-      if (!baseline?.repositories.length) record.unavailable = "No repository baseline was captured.";
+      if (!baseline?.repositories.length) {
+        record.unavailable = "No repository baseline was captured.";
+        const after = baseline?.folder ? await snapshotFolder(baseline.root) : null;
+        const files = baseline?.folder && after ? diffFolder(baseline.folder, after) : [];
+        if (baseline && files.length) record.folder = { root: baseline.root, files };
+      }
       else {
         const delta = await readTurnDeltaForRoot(baseline.root, baseline.repositories, { includeHunks: true, includePatch: true });
         record.snapshot.repositories = delta.repositories;

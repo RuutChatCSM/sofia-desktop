@@ -85,6 +85,7 @@ import { registerFileRoutes } from "./routes/files.js";
 import { registerOperationRoutes } from "./routes/operations.js";
 import { addRoute, matchRoute, type AuthMode, type RequestContext, type Route } from "./routes/registry.js";
 import { registerSessionRoutes } from "./routes/sessions.js";
+import { registerLocalAutomationRoutes, stopLocalAutomations } from "./local-automation-routes.js";
 import { registerCodexRoutes } from "./codex-routes.js";
 import { applyCodexWorkspaceMcpConfiguration, codexWorkspaceConfigFile, getOrCreateCodexSessionManager, codexBinaryForConfig } from "./codex-registry.js";
 import { discoveredSkillInventory } from "./codex-skill-inventory.js";
@@ -1196,6 +1197,7 @@ export async function startServer(
     ...server,
     stop: async () => {
       cloudProviderSync.stop();
+      stopLocalAutomations(config);
       invalidateEngineMcpServerState(config, engineMcpServerState);
       watcherHandle.close();
       reloadBaselineRefreshers.delete(config);
@@ -1642,6 +1644,15 @@ function createRoutes(
   // not a renderer is subscribed, and the hub surfaces attention events from
   // all of them on one feed.
   const codexAttention = new CodexAttentionHub();
+  const codexManagerFor = async (workspaceId: string) => {
+    const manager = await getOrCreateCodexSessionManager(config, workspaceId);
+    if (!bridgedCodexWorkspaces.has(workspaceId)) {
+      bridgedCodexWorkspaces.add(workspaceId);
+      bridgeCodexApprovals(manager, approvals, workspaceId);
+    }
+    codexAttention.observe(workspaceId, manager);
+    return manager;
+  };
   registerCodexRoutes({
     routes,
     config,
@@ -1650,18 +1661,9 @@ function createRoutes(
     requireClientScope,
     providerDiscoveryFetch: hooks?.providerDiscoveryFetch,
     attention: codexAttention,
-    registry: {
-      getOrCreate: async (workspaceId) => {
-        const manager = await getOrCreateCodexSessionManager(config, workspaceId);
-        if (!bridgedCodexWorkspaces.has(workspaceId)) {
-          bridgedCodexWorkspaces.add(workspaceId);
-          bridgeCodexApprovals(manager, approvals, workspaceId);
-        }
-        codexAttention.observe(workspaceId, manager);
-        return manager;
-      },
-    },
+    registry: { getOrCreate: codexManagerFor },
   });
+  registerLocalAutomationRoutes({ routes, config, engineFor: codexManagerFor, readJsonBody, requireClientScope, ensureWritable });
 
   registerCloudMcpRoutes({
     routes,

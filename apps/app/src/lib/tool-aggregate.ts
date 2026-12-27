@@ -1,3 +1,4 @@
+import { describeCommand } from "@/lib/describe-command"
 import type { DynamicToolUIPart, ToolUIPart } from "ai"
 
 import {
@@ -307,12 +308,17 @@ export function getToolFailureReason(part: AnyToolPart): ToolFailureReason | nul
 export function getAggregateRowLabel(part: AnyToolPart): string {
   if (part.callProviderMetadata?.engine?.codexToolName === "write_stdin") return isToolPartInFlight(part) ? "Waiting for command output" : "Checked command output"
   if (getToolFamily(part) === "skill") {
-    const name = filePathOf(part)?.split(/[/\\]/).at(-2)?.replace(/[-_]/g, " ") || "skill"
+    const name = filePathOf(part)?.split(/[/\\]/).at(-2)?.replace(/-official$/, "").replace(/[-_]/g, " ") || "skill"
     return `${isToolPartInFlight(part) ? "Loading" : "Read"} ${name} skill`
   }
   if (isBashToolPart(part)) {
     const command = part.input?.command?.trim()
-    if (command) return `${isToolPartInFlight(part) ? "Running" : "Ran"} ${displayCommand(command)}`
+    if (command) {
+      const shown = displayCommand(command)
+      const described = describeCommand(shown)
+      if (described) return isToolPartInFlight(part) ? described.present : described.past
+      return `${isToolPartInFlight(part) ? "Running" : "Ran"} ${shown}`
+    }
   }
   if (isWebSearchToolPart(part)) return `${isToolPartInFlight(part) ? "Searching" : "Searched"} the web${part.input?.query ? ` for ${part.input.query}` : ""}`
   if (isGrepToolPart(part) || isGlobToolPart(part)) return `${isToolPartInFlight(part) ? "Searching" : "Searched"} files${part.input?.pattern ? ` for ${part.input.pattern}` : ""}`
@@ -326,4 +332,10 @@ export function getAggregateNowLabel(parts: AnyToolPart[]): string | null {
     if (part && isToolPartInFlight(part)) return getAggregateRowLabel(part)
   }
   return null
+}
+
+/** The exact command behind a row, for anyone who wants it. */
+export function getAggregateRowDetail(part: AnyToolPart): string | undefined {
+  const command = isBashToolPart(part) ? part.input?.command?.trim() : undefined
+  return command ? displayCommand(command) : undefined
 }

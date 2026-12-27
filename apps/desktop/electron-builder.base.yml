@@ -19,6 +19,13 @@ extraResources:
       - "**/*.md"
       - "**/*.mdx"
       - "docs.json"
+  - from: ../../.sofia/skills
+    to: document-skills
+    filter:
+      - "docx-official/**"
+      - "xlsx-official/**"
+      - "pptx-official/**"
+      - "pdf-official/**"
 asar: true
 asarUnpack:
   - node_modules/.pnpm/@lydell+node-pty*/**

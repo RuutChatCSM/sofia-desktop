@@ -153,7 +153,7 @@ export function CapabilityCallLine({
             className={cn("size-3.5 shrink-0 text-muted-foreground/70 transition-transform duration-150", open && "rotate-90")}
           />
           <span className="min-w-0 truncate">{sentence.past}</span>
-          <span className="shrink-0 text-xs font-medium text-destructive">failed</span>
+          <span className="shrink-0 text-xs text-studio-faint">failed</span>
           {duration ? (
             <span className="shrink-0 text-xs tabular-nums text-muted-foreground/70">{duration}</span>
           ) : null}

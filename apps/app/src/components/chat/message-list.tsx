@@ -63,7 +63,8 @@ import { toolImagesFor } from "@/lib/tool-images"
 import { useMessageList, useSessionErrorMessage } from "@/components/chat/message-list-provider"
 import { useArtifacts, useOpenArtifactPath } from "@/lib/artifacts"
 import { changeSetFromToolHints } from "@/react-app/domains/session/changes/change-set-from-messages"
-import { TurnChangeSetCard } from "@/react-app/domains/session/changes/turn-change-set-card"
+import { TurnOutcome } from "@/react-app/domains/session/changes/turn-results-card"
+import { mergeFolderWithHints } from "@/react-app/domains/session/changes/change-set-source"
 import {
   selectLatestChangeSetForSession,
   selectTurnChangeSet,
@@ -1145,10 +1146,7 @@ function CapabilityRunRow({ service, past, items, sessionId }: { service: string
           {running ? <LoaderCircle aria-hidden="true" className="size-3.5 shrink-0 animate-spin" /> : <Icon aria-hidden="true" className="size-3.5 shrink-0" />}
           <span className={cn("truncate", running && "ow-text-shimmer")}>{label}</span>
           {failed ? (
-            <span className="flex shrink-0 items-center gap-1 text-xs text-red-11">
-              <CircleAlert aria-hidden="true" className="size-3" />
-              {failed} failed
-            </span>
+            <span className="shrink-0 text-xs text-studio-faint">{failed} failed</span>
           ) : null}
           <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground/70 transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none" />
         </CollapsibleTrigger>
@@ -1492,7 +1490,8 @@ function MessageGroup({
   // like from the working tree, and letting that empty set win hid the card for a
   // turn that plainly changed files; the hints are better than nothing there.
   const changeSet =
-    repoChangeSet?.source === "git" && changeSetFiles(repoChangeSet).length > 0 ? repoChangeSet : hintChangeSet
+    repoChangeSet?.source === "git" && changeSetFiles(repoChangeSet).length > 0 ? repoChangeSet
+      : repoChangeSet?.folder ? mergeFolderWithHints(repoChangeSet, hintChangeSet) : hintChangeSet
   // Keyed by content, not object identity: the hint set is rebuilt on every
   // render, and depending on the object made this effect (and therefore a store
   // write, and therefore a render) fire forever.
@@ -1529,6 +1528,11 @@ function MessageGroup({
   // interrupt, and repeated actions become one row (see work-condense.ts).
   let workItems = condenseWork(presentation.work, rendersAsCapabilityLine)
   let proseItems = presentation.answerItems
+  // A suggested automation waits for a click, so once the turn settles it moves
+  // from the folded steps to below the answer.
+  const isProposal = (part: UIMessage["parts"][number]): part is DynamicToolUIPart => part.type === "dynamic-tool" && isAutomationProposalToolPart(part)
+  const proposalParts = isLiveGroup ? [] : items.flatMap((item) => item.message.parts.filter(isProposal))
+  if (proposalParts.length) workItems = workItems.filter((entry) => entry.kind !== "detail" || !entry.item.message.parts.some(isProposal))
   // A steer is a user message: keep it visible even after the turn settles.
   const hasInterjection = workItems.some((entry) => entry.kind === "interjection")
 
@@ -1748,13 +1752,17 @@ function MessageGroup({
           <ToolImageGallery images={turnImages} sessionId={sessionId} />
         </div>
       ) : null}
+      {/* Waiting for the user's click, so it can't stay folded in the steps. */}
+      {proposalParts.map((part) => (
+        <div key={part.toolCallId} className="mx-auto w-full max-w-[720px] px-2 md:px-6"><SofiaAutomationProposalTool part={part} /></div>
+      ))}
       {/* The turn's result: one summary card for this turn's change set. A turn
           still working has no result yet — showing the card the moment a file is
           touched puts a "what changed" summary inside the work it summarises, and
           it rewrites itself on every edit. It belongs to the settled turn. */}
       {changeSet && !isLiveGroup && proseItems.length > 0 && !turnContinuesLater ? (
         <div className="mx-auto w-full max-w-[720px] px-2 md:px-6">
-          <TurnChangeSetCard
+          <TurnOutcome
             changeSet={changeSet}
             onUndo={!readOnly && changeSet.source === "git" && changeSet.turnId ? () => void undoTurn(sessionId, changeSet.turnId) : undefined}
             onReviewFile={(path) => openChanges(sessionId, changeSet.id, path)}

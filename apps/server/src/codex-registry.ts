@@ -21,6 +21,8 @@ import {
 import { codexConfigTomlFromEngineConfig, readCodexEngineConfig } from "./codex-providers.js";
 import { applyLocalMemoryToml } from "./codex-memory-config.js";
 import { pickDefaultCodexProvider } from "./codex-config.js";
+import { bundledSkillRoots } from "./bundled-skills.js";
+import { listInstalledAgents, writeAgentRoles } from "./installed-agents.js";
 import { sharedCodexSkillRoots } from "./codex-skill-roots.js";
 import {
   codexDirectToolNamespacesToml,
@@ -153,7 +155,7 @@ export async function codexEngineHandleForConfig(config: ServerConfig, workspace
   // thread/start and thread/resume reload config from disk. Keep managers alive:
   // replacing them drops active turns, fresh threads and SSE subscriptions.
   const runtimeConfig = await readEffectiveRuntimeWorkspaceEngineConfig(config, workspaceId);
-  const skillRoots = sharedCodexSkillRoots(runtimeConfig, process.env.REAL_HOME?.trim() || homedir());
+  const skillRoots = [...bundledSkillRoots(), ...sharedCodexSkillRoots(runtimeConfig, process.env.REAL_HOME?.trim() || homedir())];
   return { bin: resolver.path, cwd, codexHome: home, skillRoots, env: { SOFIA_APP_CONFIG_FILE: configFile } };
 }
 
@@ -241,7 +243,7 @@ export async function prepareCodexConfigToml(
     // The engine defers MCP tools whenever the model supports `tool_search`, so
     // a registered server can still be missing from the agent's tool list. Pin
     // the runtime surfaces so the tools their SKILL.md docs name are callable.
-    const directToolsToml = codexDirectToolNamespacesToml(runtimeServers.filter((server) => server.enabled !== false && ["computer-use", "node_repl"].includes(server.name)));
+    const directToolsToml = codexDirectToolNamespacesToml(runtimeServers.filter((server) => server.enabled !== false && ["computer-use", "node_repl", "sofia_app"].includes(server.name)));
     if (directToolsToml) toml += `${toml ? "\n" : ""}${directToolsToml}`;
     // Codex's sandbox defaults to read-only, so a project is only editable when
     // we opt in. The access mode (the composer toggle) maps to codex's
@@ -252,7 +254,11 @@ export async function prepareCodexConfigToml(
     // Engine built-ins the desktop surfaces (todo panel, pending permissions,
     // subagents). Applied after regeneration so a hand-edited config.toml or a
     // provider change cannot drop them.
+    const workspaceRoot = config.workspaces.find((workspace) => workspace.id === workspaceId)?.path;
+    const agents = workspaceRoot ? await listInstalledAgents(workspaceRoot) : [];
     toml = applyEngineCapabilitiesToml(toml, runtimeEngineFeatureOverrides(runtimeConfig), runtimeConfig.delegation);
+    const agentRoles = await writeAgentRoles(join(dirname(configFile), "installed-agents"), agents);
+    if (agentRoles) toml = `${toml.trimEnd()}\n\n${agentRoles}`;
     const memoryModel = engineConfig.model ?? pickDefaultCodexProvider(Object.fromEntries(Object.entries(runtimeConfig.provider ?? {}).filter((entry): entry is [string, Record<string, unknown>] => isRecord(entry[1]))))?.model ?? null;
     toml = applyLocalMemoryToml(toml, runtimeConfig.memories, memoryModel);
     // Models the user connected that the engine's vendored catalog cannot know.

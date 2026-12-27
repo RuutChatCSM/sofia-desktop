@@ -11,6 +11,7 @@ import {
   getAggregateIconFamily,
   getAggregateNowLabel,
   getAggregateRowFile,
+  getAggregateRowDetail,
   getAggregateRowLabel,
   getAggregateSummary,
   getToolFailureReason,
@@ -50,8 +51,9 @@ function rowStatus(part: AnyToolPart): "running" | "failed" | "done" {
  * totals while running plus a self-replacing "Now:" line; past-tense
  * summary when done. Chevron expands the chronological list — action,
  * per-item duration, status (running / done / failed) — capped with
- * "Show N more". A run with a failure opens by itself, so the failure is
- * read rather than hidden behind a count.
+ * "Show N more". A run that ends on a failure opens by itself. One Sofia
+ * already got past stays closed: a failed try along the way is part of the
+ * work, not an alarm, so it gets a mark rather than a red line.
  */
 export function ToolAggregateGroup({ parts, className, sessionId }: ToolAggregateGroupProps) {
   const groupKey = parts[0]?.toolCallId ?? "aggregate"
@@ -69,8 +71,8 @@ export function ToolAggregateGroup({ parts, className, sessionId }: ToolAggregat
 
   const anyRunning = parts.some((part) => isToolPartInFlight(part))
   const failedCount = parts.filter((part) => part.state === "output-error").length
-  // Until the reader chooses, a failure (even one arriving later) opens the run.
-  const expanded = chosenExpanded ?? failedCount > 0
+  // Until the reader chooses, only a failure nothing has followed opens the run.
+  const expanded = chosenExpanded ?? parts.at(-1)?.state === "output-error"
   const summary = getAggregateSummary(parts, anyRunning ? "present" : "past")
   const primaryPart = parts.find(part => getToolFamily(part) === getAggregateIconFamily(parts))
   const SummaryIcon = primaryPart ? actionIcon(primaryPart) : Terminal
@@ -102,10 +104,7 @@ export function ToolAggregateGroup({ parts, className, sessionId }: ToolAggregat
             )}
           />
           {failedCount > 0 ? (
-            <span className="flex shrink-0 items-center gap-1 text-xs text-destructive">
-              <CircleAlert aria-hidden="true" className="size-3" />
-              {failedCount} failed
-            </span>
+            <span className="shrink-0 text-xs text-studio-faint">{failedCount} failed</span>
           ) : null}
         </button>
         <ToolImageStrip images={runImages} latestOnly sessionId={sessionId} />
@@ -132,17 +131,14 @@ export function ToolAggregateGroup({ parts, className, sessionId }: ToolAggregat
               <div key={part.toolCallId} className="flex min-w-0 flex-col gap-0.5">
                 <div
                   data-tool-row-status={status}
-                  className={cn(
-                    "flex min-w-0 items-center gap-2 text-sm",
-                    status === "failed" ? "text-destructive" : "text-muted-foreground",
-                  )}
+                  className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground"
                 >
                   <ActionIcon aria-hidden="true" className="size-3.5 shrink-0" />
                   {(() => {
                     const file = getAggregateRowFile(part)
                     if (!file) {
                       return (
-                        <span className="min-w-0 truncate">
+                        <span className="min-w-0 truncate" title={getAggregateRowDetail(part)}>
                           {getAggregateRowLabel(part)}
                         </span>
                       )
@@ -169,18 +165,15 @@ export function ToolAggregateGroup({ parts, className, sessionId }: ToolAggregat
                     {status === "running" ? (
                       <DotMatrixLoader label="Running" className="size-3 text-muted-foreground" />
                     ) : status === "failed" ? (
-                      <CircleAlert role="img" aria-label="Failed" className="size-3.5" />
+                      <CircleAlert role="img" aria-label="Failed" className="size-3.5 text-studio-danger" />
                     ) : (
                       <Check role="img" aria-label="Done" className="size-3.5 text-muted-foreground/60" />
                     )}
                   </span>
                 </div>
-                {status === "failed" ? (
-                  <div
-                    title={failure?.detail}
-                    className="ps-5.5 text-xs text-destructive/80"
-                  >
-                    {failure?.summary ?? "This step failed"}
+                {status === "failed" && failure?.summary ? (
+                  <div title={failure.detail} className="ps-5.5 text-xs text-studio-faint">
+                    {failure.summary}
                   </div>
                 ) : null}
                 {rowImages.length ? (

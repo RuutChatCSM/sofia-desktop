@@ -1,3 +1,4 @@
+import { useChangeSetStore } from "../changes/change-set-store";
 import { SourceImagePanel } from "../panel/source-image-panel";
 import { workspaceFilePath } from "./workspace-file-path";
 /** @jsxImportSource react */
@@ -24,6 +25,10 @@ const ArtifactSpreadsheetEditor = lazy(() =>
   import("./artifact-spreadsheet-editor").then((module) => ({ default: module.ArtifactSpreadsheetEditor })),
 );
 
+const OfficePreview = lazy(() => import("./office/office-preview"));
+/** Word and PowerPoint files since 2007; older ones are a different format. */
+const OFFICE_FILE = /\.(?:docx|docm|dotx|pptx|pptm|potx|ppsx)$/i;
+
 const EMPTY_TRANSCRIPT_TARGETS: OpenTarget[] = [];
 const MARKDOWN_PRIMITIVE_EVAL_ARTIFACT_PATH = "artifacts/markdown-primitive-proof.md";
 const MARKDOWN_PRIMITIVE_EVAL_ARTIFACT_NAME = "markdown-primitive-proof.md";
@@ -47,6 +52,7 @@ type ArtifactPanelProps = {
 };
 
 type ArtifactPanelViewProps = {
+  sessionId: string;
   client: SofiaServerClient;
   workspaceId: string;
   workspaceRoot: string;
@@ -86,6 +92,7 @@ export function ArtifactPanel({ sessionId, tab, client, workspaceId, workspaceRo
 
   return (
     <ArtifactPanelView
+      sessionId={sessionId}
       client={client}
       workspaceId={workspaceId}
       workspaceRoot={workspaceRoot}
@@ -98,7 +105,7 @@ export function ArtifactPanel({ sessionId, tab, client, workspaceId, workspaceRo
   );
 }
 
-function ArtifactPanelView({ client, workspaceId, workspaceRoot, isRemoteWorkspace = false, target, range, diff, onClose }: ArtifactPanelViewProps) {
+function ArtifactPanelView({ sessionId, client, workspaceId, workspaceRoot, isRemoteWorkspace = false, target, range, diff, onClose }: ArtifactPanelViewProps) {
   const filePath = workspaceFilePath(workspaceRoot, target.value);
   const platform = usePlatform();
   const queryClient = useQueryClient();
@@ -258,6 +265,15 @@ function ArtifactPanelView({ client, workspaceId, workspaceRoot, isRemoteWorkspa
   const isTextEditing = data?.kind === "text" && (editing || isDirectTextEdit);
   const isDirty = data?.kind === "text" && draft !== data.data;
 
+  // Asking for a change while the file is open should show the changed file.
+  const latestTurn = useChangeSetStore((state) => state.latestBySession[sessionId]);
+  const shownTurn = useRef(latestTurn);
+  useEffect(() => {
+    if (shownTurn.current === latestTurn || isDirty || isSaving) return;
+    shownTurn.current = latestTurn;
+    void queryClient.invalidateQueries({ queryKey: ["artifact-panel", workspaceId, target.id] });
+  }, [isDirty, isSaving, latestTurn, queryClient, target.id, workspaceId]);
+
   useEffect(() => {
     if (
       target.kind !== "file" ||
@@ -398,6 +414,8 @@ function ArtifactPanelView({ client, workspaceId, workspaceRoot, isRemoteWorkspa
           <PdfPreview url={binaryObjectUrl} title={target.name} />
         ) : data?.kind === "binary" && binaryObjectUrl && target.preview === "html" ? (
           <HTMLPreview type="binary" title={target.name} url={binaryObjectUrl} />
+        ) : data?.kind === "binary" && (target.preview === "document" || target.preview === "slides") && OFFICE_FILE.test(target.value) ? (
+          <Suspense fallback={<PreviewLoading />}><OfficePreview data={data.data} kind={target.preview} name={target.name} /></Suspense>
         ) : data?.kind === "text" ? (
           range ? <TextRangePreview content={data.data} path={target.name} range={range} /> : <TextEditor readOnly value={data.data} language="text" filePath={target.name} />
         ) : (
