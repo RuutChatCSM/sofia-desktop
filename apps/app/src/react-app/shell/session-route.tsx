@@ -1,4 +1,6 @@
 /** @jsxImportSource react */
+import { usePullRequestUpdates } from "@/react-app/domains/session/pull-requests";
+import { carryModeToTask } from "@/react-app/domains/session/task-mode";
 import type { ComposerMentionKind } from "@/react-app/domains/session/surface/composer/mention-encoding";
 import type { PastedTextChip } from "@/react-app/domains/session/surface/composer/pasted-text";
 import {
@@ -97,8 +99,8 @@ import { SessionSurfaceBoundary } from "@/react-app/shell/session-surface-bounda
 import { useCodexEngine } from "@/react-app/domains/session/use-codex-engine";
 import { useCodexSessionStore } from "@/react-app/domains/session/codex-session-store";
 import { draftToParts, sendCodexDraft } from "@/react-app/domains/session/sync/codex-composer-send";
-import { useCodexApprovals } from "@/react-app/domains/session/codex/use-codex-approvals";
-import { CodexApprovalModal } from "@/react-app/domains/session/codex/codex-approval-modal";
+import { useCodexApprovals, useWaitingTasksStore } from "@/react-app/domains/session/codex/use-codex-approvals";
+import { CodexApprovals } from "@/react-app/domains/session/codex/codex-approval-modal";
 import { ApprovalModeSelector } from "@/react-app/domains/session/codex/approval-mode-selector";
 import { createCodexSessionClient, type CodexSession } from "@/app/lib/codex-session";
 
@@ -169,6 +171,7 @@ import { useRemoteAccessRestart } from "@/react-app/domains/workspace/remote-acc
 import { RenameWorkspaceModal } from "@/react-app/domains/workspace/rename-workspace-modal";
 import { useRemoteWorkspaceConnectionEditor } from "@/react-app/domains/workspace/use-remote-workspace-connection-editor";
 import { useDenAuth } from "@/react-app/domains/cloud/den-auth-provider";
+import { requestTerminal } from "@/react-app/domains/session/terminal/terminal-request";
 import {
   hasSofiaModelsAvailable,
   shouldShowSofiaModelsSyncing,
@@ -540,7 +543,8 @@ export function SessionRoute() {
       navigate(workspaceSessionRoute(selectedWorkspaceId,codexEngine.parentSessionId),{replace:true});
     }
   },[codexEngine.parentSessionId,selectedWorkspaceId,selectedSessionId,navigate]);
-  const codexApproval = useCodexApprovals(
+  usePullRequestUpdates(selectedWorkspaceEndpoint?.client ?? null);
+  const codexApprovals = useCodexApprovals(
     codexEngine.enabled ? codexEngine.client : null,
     selectedWorkspaceEndpoint?.workspaceId ?? selectedWorkspaceId,
   );
@@ -808,6 +812,7 @@ export function SessionRoute() {
     }
   }, [seedWorkspaceActivitySessions, workspaceSessionGroups]);
 
+  const waitingTaskIds = useWaitingTasksStore((state) => state.ids);
   const sidebarSessionStatusById = useMemo(() => {
     const next: Record<string, string> = {};
     for (const group of workspaceSessionGroups) {
@@ -821,8 +826,10 @@ export function SessionRoute() {
         if (status) next[session.id] = status;
       }
     }
+    // Paused on an approval is waiting for you, whatever the engine calls it.
+    for (const id of waitingTaskIds) next[id] = "waiting";
     return next;
-  }, [sessionActivityByWorkspaceId, workspaceSessionGroups]);
+  }, [sessionActivityByWorkspaceId, waitingTaskIds, workspaceSessionGroups]);
 
   const sidebarActiveWorkspaceId = useMemo(() => {
     const sessionId = selectedSessionId?.trim() ?? "";
@@ -1266,7 +1273,10 @@ export function SessionRoute() {
     // and causes it to re-fetch (picking up newly created skills).
     void engineReloadVersion;
     if (!engineClient) return [];
-    return listCommands(engineClient, selectedWorkspaceRoot || undefined);
+    const commands = await listCommands(engineClient, selectedWorkspaceRoot || undefined);
+    // Handled by the app itself, so the engine's list may not mention it.
+    if (commands.some((command) => command.name === "compact")) return commands;
+    return [...commands, { id: "cmd:compact", name: "compact", description: "Summarize the conversation to free up context", source: "command" }];
   }, [engineReloadVersion, engineClient, selectedWorkspaceRoot]);
 
   // Shared by the composer (plug menu, @ mentions) and the command palette.
@@ -1667,6 +1677,8 @@ export function SessionRoute() {
   const [newTaskPastedText, setNewTaskPastedText] = useState<PastedTextChip[]>([]);
   const [newTaskDraft, setNewTaskDraft] = useState("");
   const [newTaskAttachments, setNewTaskAttachments] = useState<ComposerAttachment[]>([]);
+  // Defined further down, next to the rest of project creation.
+  const addProjectFolderRef = useRef<() => Promise<void>>(async () => undefined);
   const newTaskComposerContext = useMemo<NewTaskComposerContext | null>(() => {
     return {
       client,
@@ -1678,6 +1690,8 @@ export function SessionRoute() {
         writeActiveWorkspaceId(id);
         navigateToWorkspaceSession(id);
       },
+      onAddProject: canCreateWorkspaces() ? () => void addProjectFolderRef.current() : undefined,
+      onOpenTask: (sessionId: string) => navigateToWorkspaceSession(selectedWorkspaceId, sessionId),
       mentions: newTaskMentions,
       onMentionsChange: setNewTaskMentions,
       pastedText: newTaskPastedText,
@@ -1980,6 +1994,7 @@ export function SessionRoute() {
         writeActiveWorkspaceId(workspaceId || null);
         writeLastSessionFor(workspaceId, session.id);
         rememberPendingCreatedSession(workspaceId, session.id);
+        carryModeToTask(session.id);
         navigateToWorkspaceSession(workspaceId, session.id);
         focusPromptSoon();
         return session.id;
@@ -2091,8 +2106,6 @@ export function SessionRoute() {
     setCommandPaletteOpen,
     sessionSearchOpen,
     setSessionSearchOpen,
-    terminalOpen,
-    setTerminalOpen,
     sessionNumberShortcuts,
   } = useShellShortcuts({
     canCreateTask,
@@ -2352,16 +2365,26 @@ export function SessionRoute() {
   const terminalPaletteItems = useMemo<PaletteItem[]>(() => platform.capabilities.terminal ? [
     {
       id: "terminal.toggle",
-      title: terminalOpen ? "Hide terminal" : "Show terminal",
-      detail: "Toggle the integrated terminal panel for this workspace",
+      title: "Show or hide terminal",
+      detail: "Programs keep running while it is hidden",
       meta: "Cmd/Ctrl+J",
       searchText: "terminal shell command line console show hide toggle",
       action: () => {
         setCommandPaletteOpen(false);
-        setTerminalOpen((value) => !value);
+        requestTerminal({ type: "toggle" });
       },
     },
-  ] : [], [platform.capabilities.terminal, terminalOpen]);
+    {
+      id: "terminal.new",
+      title: "New terminal",
+      detail: "Open another terminal in this project",
+      searchText: "terminal shell command line console new open",
+      action: () => {
+        setCommandPaletteOpen(false);
+        requestTerminal({ type: "new" });
+      },
+    },
+  ] : [], [platform.capabilities.terminal]);
 
   const developerModePaletteItem = useMemo<PaletteItem>(() => ({
     id: "developer-mode.toggle",
@@ -2649,6 +2672,8 @@ export function SessionRoute() {
       }
     } catch (error) {
       setCreateWorkspaceError(describeWorkspaceCreateError(error));
+      // The message shows in the form, which adding a folder directly skips.
+      setCreateWorkspaceOpen(true);
     } finally {
       setCreateWorkspaceBusy(false);
     }
@@ -2680,6 +2705,14 @@ export function SessionRoute() {
       await handleCreateWorkspace("starter", folder, { firstTaskPrompt: prompt, firstTaskAttachments: attachments ?? [] });
     })();
   }, [handleCreateWorkspace, handleOpenCreateWorkspace]);
+
+  // Straight to the folder dialog; the full form is for everything else.
+  addProjectFolderRef.current = async () => {
+    const restricted = workspaces.length > 0 && checkDesktopRestriction({ restriction: "allowMultipleWorkspaces" });
+    if (restricted || !platform.capabilities.nativeFilePicker) return handleOpenCreateWorkspace();
+    const folder = singlePickedDirectory(await pickDirectory({ title: t("onboarding.authorize_folder") }));
+    if (folder) await handleCreateWorkspace("starter", folder);
+  };
 
   const createWorkspaceControlAction = useMemo<SofiaControlAction>(() => ({
     id: "workspace.create",
@@ -2758,7 +2791,7 @@ export function SessionRoute() {
       workspaceId={selectedWorkspaceEndpoint?.workspaceId ?? ""}
       selectedWorkspaceRoot={selectedWorkspaceRoot}
     >
-    <CodexApprovalModal active={codexApproval} />
+    <CodexApprovals approvals={codexApprovals} />
     {engineClient && selectedWorkspaceEndpoint && engineBaseUrl && selectedWorkspaceServerToken ? (
       <ReactSessionRuntime
         // Use the server-side workspace id (the one without the `rem_`
@@ -2875,8 +2908,6 @@ export function SessionRoute() {
       primarySlot={automationsRouteActive ? (
         <AutomationsPage providerCatalog={providerCatalog} />
       ) : undefined}
-      terminalOpen={terminalOpen}
-      onTerminalOpenChange={setTerminalOpen}
       onSessionTabsChange={(tabs) => {
         sessionTabNavRef.current = { ...sessionTabNavRef.current, options: tabs };
       }}

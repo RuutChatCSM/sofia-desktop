@@ -30,9 +30,12 @@ import {
   LayoutSectionTitle,
   LayoutStack,
 } from "../settings-layout";
+import type { SofiaServerClient } from "@/app/lib/sofia-server";
+import { WorkingPreferences } from "./working-preferences";
 import { DesktopIntegrationSection } from "../desktop-integration-section";
 
 export type PreferencesViewProps = {
+  client: SofiaServerClient | null;
   busy: boolean;
   showThinking: boolean;
   onToggleShowThinking: () => void;
@@ -116,6 +119,8 @@ export function PreferencesView(props: PreferencesViewProps) {
         </LayoutSectionItem>
 
       </LayoutSection>
+
+      <WorkingPreferences client={props.client} />
 
       <LayoutSection>
         <LayoutSectionHeader>

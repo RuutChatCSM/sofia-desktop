@@ -79,7 +79,8 @@ describe("review pane", () => {
     // the extra addition has a blank old side.
     expect(markup).toContain(">185<");
     expect(markup).toContain(">186<");
-    expect(markup).toContain("+added");
+    // The marker sits in its own column, so it is never part of the code.
+    expect(markup).toContain(">+</span>added");
     expect(markup).toContain("data-diff-blank");
   });
 

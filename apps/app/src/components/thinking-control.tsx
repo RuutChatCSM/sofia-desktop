@@ -4,7 +4,6 @@
 // extended thinking, reasoning budget); this only presents them as a range, so
 // a level the model cannot honour is never offered.
 import { useId, useMemo, useState } from "react";
-import { Brain } from "lucide-react";
 
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
@@ -38,7 +37,7 @@ function LevelMeter(props: { index: number; count: number }) {
           key={bar}
           className={cn(
             "w-[3px] rounded-full transition-colors",
-            bar < filled ? "bg-current" : "bg-current opacity-25",
+            bar < filled ? "bg-studio-accent" : "bg-current opacity-30",
           )}
           style={{ height: `${5 + (bar * 7) / Math.max(1, bars - 1)}px` }}
         />
@@ -71,14 +70,13 @@ export function ThinkingControl(props: ThinkingControlProps) {
         title={props.disabled ? "Thinking can change once the current turn finishes" : `Thinking: ${selected.label}`}
         data-thinking-control=""
         className={cn(
-          "inline-flex shrink-0 items-center gap-1.5 rounded-full text-xs font-medium text-gray-11 transition-colors hover:bg-gray-3 hover:text-gray-12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-7 disabled:cursor-not-allowed disabled:opacity-50 data-[popup-open]:bg-gray-3 data-[popup-open]:text-gray-12",
-          props.compact ? "h-6 px-1.5" : "h-8 px-2.5",
+          "inline-flex shrink-0 items-center gap-1.5 rounded-md text-[13px] text-studio-muted transition-colors hover:bg-gray-3 hover:text-gray-12 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-7 disabled:cursor-not-allowed disabled:opacity-50 data-[popup-open]:bg-gray-3 data-[popup-open]:text-gray-12",
+          props.compact ? "h-6 px-1.5" : "h-7 px-1.5",
           props.className,
         )}
       >
-        <Brain className={props.compact ? "size-3.5" : "size-4"} aria-hidden="true" />
         <LevelMeter index={selectedIndex} count={levels.length} />
-        <span className={cn("max-w-24 truncate", props.compact && "sr-only")}>{selected.label}</span>
+        <span className="sr-only">{selected.label}</span>
       </PopoverTrigger>
       <PopoverContent side="top" align="start" sideOffset={8} className="w-80 gap-3 p-4">
         <div className="flex items-baseline justify-between gap-3">

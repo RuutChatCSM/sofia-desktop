@@ -16,6 +16,7 @@ import {
   type SessionNumberShortcutTarget,
   type SessionNumberShortcutTransition,
 } from "./session-number-shortcuts";
+import { requestTerminal } from "@/react-app/domains/session/terminal/terminal-request";
 
 export type UseShellShortcutsInput = {
   canCreateTask: boolean;
@@ -50,7 +51,6 @@ export function useShellShortcuts(input: UseShellShortcutsInput) {
   const { canCreateTask, workspaceId, onCreateTask, onNextSessionTab, onPrevSessionTab } = input;
   const { commandPaletteOpen, setCommandPaletteOpen } = useCommandPaletteShortcut();
   const [sessionSearchOpen, setSessionSearchOpen] = useState(false);
-  const [terminalOpen, setTerminalOpen] = useState(false);
   const [sessionNumberModifierHeld, setSessionNumberModifierHeld] = useState(false);
   const [sessionNumberTargets, setSessionNumberTargets] = useState<SessionNumberShortcutTarget[]>([]);
   const sessionNumberCancelledRef = useRef(false);
@@ -110,15 +110,9 @@ export function useShellShortcuts(input: UseShellShortcutsInput) {
     }
     if (event.shiftKey || event.altKey) return;
 
-    const target = event.target as HTMLElement | null;
-    const inEditable =
-      !!target &&
-      (target.tagName === "INPUT" ||
-        target.tagName === "TEXTAREA" ||
-        target.isContentEditable);
-
     const key = event.key?.toLowerCase();
-    if (key === "n" && !inEditable) {
+    // Also while typing: the message box has focus most of the time.
+    if (key === "n") {
       event.preventDefault();
       if (canCreateTask && workspaceId) {
         void onCreateTask(workspaceId);
@@ -127,7 +121,7 @@ export function useShellShortcuts(input: UseShellShortcutsInput) {
     }
     if (key === "j" && platform.capabilities.terminal) {
       event.preventDefault();
-      setTerminalOpen((value) => !value);
+      requestTerminal({ type: "toggle" });
       return;
     }
     if (key === "t") {
@@ -241,8 +235,6 @@ export function useShellShortcuts(input: UseShellShortcutsInput) {
     setCommandPaletteOpen,
     sessionSearchOpen,
     setSessionSearchOpen,
-    terminalOpen,
-    setTerminalOpen,
     sessionNumberShortcuts: {
       modifierHeld: sessionNumberModifierHeld,
       os: sessionNumberOs,

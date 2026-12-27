@@ -36,7 +36,7 @@ export function SofiaDenHelpLink() {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Sofia Den remote workers</DialogTitle>
+            <DialogTitle>Sofia Cloud remote workers</DialogTitle>
             <DialogDescription>
               We recently upgraded our servers. If your remote worker was
               provisioned before that upgrade, it may no longer be compatible

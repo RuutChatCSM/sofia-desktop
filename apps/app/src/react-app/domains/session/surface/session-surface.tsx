@@ -1,3 +1,4 @@
+import { GoalStrip } from "@/react-app/domains/session/surface/goal-strip";
 import { deriveSessionResources } from "../panel/session-resources";
 import { useSessionResourcesStore } from "../panel/session-resources-store";
 import { codexClientForSession, isVisibleCodexUserItem, useCodexSessionStore, userMessageText } from "../codex-session-store";
@@ -8,7 +9,7 @@ import {
   finalizeTurnChangeSet,
 } from "@/react-app/domains/session/changes/turn-change-tracking";
 /** @jsxImportSource react */
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { UIMessage } from "ai";
 import { useQuery } from "@tanstack/react-query";
 import { useShallow } from "zustand/react/shallow";
@@ -52,6 +53,10 @@ import type {
   CloudMcpSubmissionResult,
 } from "@/react-app/domains/connections/cloud-mcp-submit-readiness";
 import { ProjectComposerStrip } from "../chat/project-composer-strip";
+import { StartHeading } from "../chat/start-heading";
+import { StartSuggestions } from "../chat/start-suggestions";
+import { useBlankTask } from "./blank-task";
+import { isGeneratedSessionTitle } from "@/app/lib/session-title";
 import type { NewTaskComposerContext } from "../chat/new-task-composer";
 import { ReactSessionComposer } from "./composer/composer";
 import { ComposerQueueAdmission } from "./composer-queue-admission";
@@ -84,6 +89,9 @@ import { SessionScrollOverlay } from "./scroll-overlay";
 import { SessionFindBar } from "./find-bar";
 import { useSessionFindStore } from "./find-store";
 import { getSessionActivityStatusLabel, useSessionActivityStore, type SessionActivityStatus } from "@/react-app/domains/session/status/session-activity-store";
+import { registerApprovalSlot } from "@/react-app/domains/session/codex/approval-slot";
+import { attachTask, type DraggedTask } from "@/react-app/domains/session/task-context";
+import { appendToDraft, COMPOSER_DRAFT_EVENT, readComposerDraftRequest } from "@/react-app/domains/session/surface/composer/composer-draft-request";
 import { PermissionApprovalPanel } from "@/react-app/domains/session/chat/permission-approval-modal";
 import { SessionTopRail } from "@/react-app/domains/session/surface/session-top-rail";
 import { claimNoticeSurfacing } from "@/react-app/domains/session/chat/session-notice-state";
@@ -331,6 +339,8 @@ function createChatTranscriptEvalMessages(sessionId: string, userText = "Plan to
 
 export type SessionSurfaceProps = {
   /** Compact shell used by the native browser dock. */
+  /** The shell header already shows the plan, so the composer does not. */
+  planInHeader?: boolean;
   variant?: "default" | "dock" | "dock-bar";
   newTaskComposer?: NewTaskComposerContext | null;
   client: SofiaServerClient;
@@ -1707,6 +1717,12 @@ export function SessionSurface(props: SessionSurfaceProps) {
     setComposerDraft(props.sessionId, draft.replaceAll(`[attachment ${id}]`, ""));
   };
 
+  const handleAddChat = (task: DraggedTask) => {
+    setComposerDraft(props.sessionId, draft.replace(/@([^\s@]*)$/, ""));
+    void attachTask(props.client, task, props.sessionId)
+      .catch((error: unknown) => toast.error("Couldn’t add that chat", { description: error instanceof Error ? error.message : undefined }));
+  };
+
   const handleInsertMention = (kind: ComposerMentionKind, value: string) => {
     // @agent mentions switch the session agent instead of inserting an agent
     // part. Agent parts are treated as *subagent* (task tool) calls by the
@@ -2227,6 +2243,28 @@ export function SessionSurface(props: SessionSurfaceProps) {
     window.addEventListener("sofia:session-resources:action",handle);
     return ()=>window.removeEventListener("sofia:session-resources:action",handle);
   },[props.sessionId,props.onDraftChange,draft,attachments,buildDraft,typeComposerText]);
+  useEffect(() => {
+    const handle = (event: Event) => {
+      const request = readComposerDraftRequest(event);
+      if (!request || request.sessionId !== props.sessionId) return;
+      if (request.send) {
+        // Its own message: whatever the user is typing stays where it is.
+        void sendDraft(buildDraft(request.text, []));
+        return;
+      }
+      const text = appendToDraft(draft, request.text);
+      void typeComposerText(text);
+      props.onDraftChange(buildDraft(text, attachments));
+    };
+    window.addEventListener(COMPOSER_DRAFT_EVENT, handle);
+    return () => window.removeEventListener(COMPOSER_DRAFT_EVENT, handle);
+  }, [attachments, buildDraft, draft, props.onDraftChange, props.sessionId, sendDraft, typeComposerText]);
+  const approvalSlotRef = useRef<HTMLDivElement | null>(null);
+  const showsPlanInComposer = !props.planInHeader && (props.todos ?? []).some((todo) => todo.content.trim());
+  useLayoutEffect(() => {
+    if (!approvalSlotRef.current) return;
+    return registerApprovalSlot(props.sessionId, approvalSlotRef.current, props.isControlTarget);
+  }, [props.isControlTarget, props.sessionId]);
   const handleRevertToUserMessage = useCallback((messageId: string) => {
     void props.onRevertToMessage?.(messageId, props.sessionId);
   }, [props.onRevertToMessage, props.sessionId]);
@@ -2322,6 +2360,26 @@ export function SessionSurface(props: SessionSurfaceProps) {
   }), [props.sessionId, renderedMessages]);
   useControlAction(props.isControlTarget ? sessionReadTranscriptControlAction : null);
 
+  // Before the first message the composer sits in the middle, with what to do
+  // next under it. A named task is never blank: its history is still loading.
+  const untitled = useCodexSessionStore((state) => {
+    const title = state.sessions[props.sessionId]?.session.title;
+    return title !== undefined && isGeneratedSessionTitle(title);
+  });
+  const blank = !dockVariant && untitled && Boolean(snapshot) && renderedMessages.length === 0 && effectiveActivityStatus === "idle" && !error;
+  useEffect(() => {
+    if (!blank) return;
+    useBlankTask.setState({ sessionId: props.sessionId });
+    return () => { if (useBlankTask.getState().sessionId === props.sessionId) useBlankTask.setState({ sessionId: null }); };
+  }, [blank, props.sessionId]);
+
+  /** What was typed here follows the user into the project they pick. */
+  const carryDraftToNewTask = () => {
+    props.newTaskComposer?.onDraftChange?.(draft);
+    props.newTaskComposer?.onAttachmentsChange?.(attachments);
+    props.newTaskComposer?.onMentionsChange?.(mentions);
+    props.newTaskComposer?.onPastedTextChange?.(pasteParts);
+  };
 
   return (
     <DevProfiler id="SessionSurface">
@@ -2382,7 +2440,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
           {...(props.onStartNewChat ? { onStartNewChat: props.onStartNewChat } : {})}
         />
       ) : null}
-      <div className={showTranscript ? "relative min-h-0 flex-1" : "hidden"}>
+      <div className={blank ? "relative min-h-0 flex-[3]" : showTranscript ? "relative min-h-0 flex-1" : "hidden"}>
         <div
           ref={scrollRef}
           data-session-scroll=""
@@ -2415,7 +2473,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
         >
           {/* Chat column: tighter than the composer (800px) so messages
                keep a comfortable reading width and don't feel "too big". */}
-          <div ref={contentRef} className="mx-auto w-full max-w-[800px]">
+          <div ref={contentRef} className="mx-auto w-full max-w-[720px]">
             {revertMessageId ? (
               <RevertedMessagesBanner hiddenCount={revertedMessageCount} />
             ) : null}
@@ -2516,6 +2574,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
         />
       </div>
 
+      {blank ? <div className="px-3 sm:px-5"><StartHeading className="mx-auto max-w-[672px] pb-3" /></div> : null}
       <div ref={composerShellRef} data-computer-preview-obstacle className={dockVariant ? "shrink-0" : "shrink-0 px-0 pb-2 pt-2"}>
         {(props.providerConnectedCount ?? 0) === 0 ? (
           <button
@@ -2549,13 +2608,6 @@ export function SessionSurface(props: SessionSurfaceProps) {
             </button>
           </div>
         ) : null}
-        {renderedMessages.length === 0 && props.newTaskComposer ? <ProjectComposerStrip docked context={{ ...props.newTaskComposer, onSelectProject: (id) => {
-          props.newTaskComposer?.onDraftChange?.(draft);
-          props.newTaskComposer?.onAttachmentsChange?.(attachments);
-          props.newTaskComposer?.onMentionsChange?.(mentions);
-          props.newTaskComposer?.onPastedTextChange?.(pasteParts);
-          props.newTaskComposer?.onSelectProject?.(id);
-        } }} /> : null}
         <ReactSessionComposer
           compact={dockVariant}
           draft={draft}
@@ -2610,6 +2662,8 @@ export function SessionSurface(props: SessionSurfaceProps) {
         recentFiles={props.recentFiles}
         searchFiles={props.searchFiles}
         onInsertMention={handleInsertMention}
+        workspaceId={props.workspaceId}
+        onAddChat={handleAddChat}
         inputHistory={inputHistory}
         onPasteText={handlePasteText}
         onUnsupportedFileLinks={handleUnsupportedFileLinks}
@@ -2619,7 +2673,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
         isRemoteWorkspace={props.isRemoteWorkspace}
           isSandboxWorkspace={props.isSandboxWorkspace}
           onUploadInboxFiles={props.onUploadInboxFiles ?? handleUploadInboxFiles}
-          compactTopSpacing={Boolean(props.activeQuestion || (props.todos ?? []).some((todo) => todo.content.trim()) || props.activePermission || queuedItems.length > 0 || showsActivityStrip)}
+          compactTopSpacing={Boolean(props.activeQuestion || showsPlanInComposer || props.activePermission || queuedItems.length > 0 || showsActivityStrip)}
           approvalAccessory={props.approvalAccessory}
           aboveComposer={
             queuedItems.length > 0 || queueStorageError ? (
@@ -2636,7 +2690,10 @@ export function SessionSurface(props: SessionSurfaceProps) {
             ) : null
           }
           topAccessory={
-            showsActivityStrip || props.activeQuestion || (props.todos ?? []).some((todo) => todo.content.trim()) || props.activePermission ? (
+            <>
+              <div ref={approvalSlotRef} />
+              <GoalStrip sessionId={props.sessionId} />
+              {showsActivityStrip || props.activeQuestion || showsPlanInComposer || props.activePermission ? (
               <div>
                 {showsActivityStrip ? <ActivityStatus sessionId={props.sessionId} turnActive={chatStreaming} /> : null}
                 {props.activeQuestion ? (
@@ -2649,7 +2706,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
                       }
                     }}
                   />
-                ) : (props.todos ?? []).some((todo) => todo.content.trim()) ? (
+                ) : showsPlanInComposer ? (
                   <TodoPanel todos={props.todos ?? []} />
                 ) : null}
                 {props.activePermission ? (
@@ -2661,11 +2718,33 @@ export function SessionSurface(props: SessionSurfaceProps) {
                   />
                 ) : null}
               </div>
-            ) : null
+              ) : null}
+            </>
           }
         />
         </DevProfiler>
       </div>
+      {blank ? (
+        <div className="min-h-0 flex-[5] overflow-y-auto px-3 pb-6 sm:px-5">
+          <div className="mx-auto flex max-w-[672px] flex-col gap-6">
+            {props.newTaskComposer ? <ProjectComposerStrip sessionId={props.sessionId} context={{
+              ...props.newTaskComposer,
+              onSelectProject: (id) => { carryDraftToNewTask(); props.newTaskComposer?.onSelectProject?.(id); },
+              onAddProject: props.newTaskComposer.onAddProject ? () => { carryDraftToNewTask(); props.newTaskComposer?.onAddProject?.(); } : undefined,
+            }} /> : null}
+            {shellConfig.starterCards ? (
+              <StartSuggestions
+                client={props.client}
+                workspaceId={props.workspaceId}
+                currentSessionId={props.sessionId}
+                onPrompt={handleMessageListSetPrompt}
+                onOpenTask={props.newTaskComposer?.onOpenTask}
+                onOpenExtensions={props.onOpenSettingsSection ? () => props.onOpenSettingsSection?.("mcps") : undefined}
+              />
+            ) : null}
+          </div>
+        </div>
+      ) : null}
       {/* Error display moved inline into the session conversation area */}
       {props.developerMode ? <SessionDebugPanel model={model} snapshot={snapshot} /> : null}
     </div>

@@ -17,6 +17,7 @@ import { bundledLanguages, codeToHtml } from "shiki";
 import { faviconUrlForHref } from "@/lib/favicon";
 
 import { markdownMath } from "./markdown-math";
+import { canRunInTerminal } from "@/react-app/domains/session/terminal/terminal-request";
 
 export type MarkdownPresentation = "chat" | "surface";
 type RawHtmlMode = "passthrough" | "shiki-only";
@@ -111,6 +112,14 @@ function codeCopyButton() {
   return `<button type="button" data-sofia-code-copy="" class="absolute right-2 top-2 z-10 inline-flex h-7 w-7 items-center justify-center rounded-md border border-border/70 bg-background/95 text-muted-foreground shadow-sm transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" aria-label="Copy code block" title="Copy code block">${CODE_COPY_ICON}${CODE_COPIED_ICON}<span data-sofia-code-copy-label="" class="sr-only" aria-live="polite">Copy code block</span></button>`;
 }
 
+const SHELL_LANGUAGE = /^(?:bash|sh|zsh|shell|shellscript|console|shellsession)$/;
+
+/** Shell blocks can run in the project's terminal, where there is one. */
+function codeRunButton(lang: string | undefined) {
+  if (!canRunInTerminal() || !SHELL_LANGUAGE.test(lang?.trim().split(/\s+/)[0]?.toLowerCase() ?? "")) return "";
+  return `<button type="button" data-sofia-code-run="" class="absolute right-11 top-2 z-10 inline-flex h-7 items-center rounded-md border border-border/70 bg-background/95 px-2 font-sans text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title="Run in the terminal">Run</button>`;
+}
+
 function chatCodeBlockContainer(html: string, shiki: boolean) {
   const shikiAttribute = shiki ? ` data-sofia-shiki="true"` : "";
 
@@ -119,7 +128,7 @@ function chatCodeBlockContainer(html: string, shiki: boolean) {
 
 function chatCodeBlockHtml(text: string, lang: string | undefined) {
   return chatCodeBlockContainer(
-    `<pre class="overflow-x-auto px-4 pb-3 pt-11"><code${codeLanguageClass(lang)}>${escapeHtml(text)}</code></pre>`,
+    `${codeRunButton(lang)}<pre class="overflow-x-auto px-4 pb-3 pt-11"><code${codeLanguageClass(lang)}>${escapeHtml(text)}</code></pre>`,
     false,
   );
 }
@@ -178,6 +187,7 @@ function sanitizeMarkdownHtml(value: string) {
       "data-sofia-math-error",
       "data-sofia-code-block",
       "data-sofia-code-copy",
+      "data-sofia-code-run",
       "data-sofia-code-copy-check-icon",
       "data-sofia-code-copy-icon",
       "data-sofia-code-copy-label",
@@ -386,7 +396,7 @@ function createMarkdownParsers(presentation: MarkdownPresentation) {
         const language = parseShikiLanguage(lang);
 
         if (profile.shikiTheme.kind === "dual") {
-          return codeToHtml(code, {
+          return codeRunButton(lang) + await codeToHtml(code, {
             lang: language,
             meta: { __raw: props.join(" ") },
             themes: {

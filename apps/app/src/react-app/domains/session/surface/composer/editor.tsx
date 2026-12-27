@@ -461,6 +461,11 @@ function $createComposerPastedTextNode(label: string, lines: number) {
   return $applyNodeReplacement(new ComposerPastedTextNode(label, lines));
 }
 
+/** "Task - Fix login.md" is a file for Sofia; for people it is just "Fix login". */
+function taskReferenceTitle(name: string) {
+  return name.replace(/^Task - /, "").replace(/\.md$/, "");
+}
+
 function createAttachmentChipDom(attachment: ComposerAttachmentToken) {
   const dom = document.createElement("span");
   dom.className = "relative mx-0.5 inline-flex h-10 max-w-[140px] shrink-0 items-center align-middle";
@@ -470,7 +475,28 @@ function createAttachmentChipDom(attachment: ComposerAttachmentToken) {
   dom.dataset.attachmentId = attachment.id;
   dom.dataset.attachmentStatus = "ready";
 
-  if (attachment.id.startsWith("annotation-")) {
+  if (attachment.id.startsWith("task-")) {
+    // Another task, brought in as background: reads as a reference, not a file.
+    dom.className = "group/task relative mx-0.5 inline-flex h-6 max-w-[260px] shrink-0 items-center align-middle";
+    const chip = document.createElement("span");
+    chip.className = "inline-flex h-6 min-w-0 items-center gap-1.5 rounded-md bg-studio-accent/12 px-1.5 text-[13px] font-medium text-studio-accent";
+    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    icon.setAttribute("viewBox", "0 0 24 24");
+    icon.setAttribute("fill", "none");
+    icon.setAttribute("aria-hidden", "true");
+    icon.setAttribute("class", "size-3.5 shrink-0");
+    const bubble = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    bubble.setAttribute("d", "M7.9 20A9 9 0 1 0 4 16.1L2 22Z");
+    bubble.setAttribute("stroke", "currentColor");
+    bubble.setAttribute("stroke-width", "2");
+    bubble.setAttribute("stroke-linejoin", "round");
+    icon.append(bubble);
+    const label = document.createElement("span");
+    label.className = "truncate";
+    label.textContent = taskReferenceTitle(attachment.name);
+    chip.append(icon, label);
+    dom.append(chip);
+  } else if (attachment.id.startsWith("annotation-")) {
     const chip = document.createElement("span");
     chip.className = "inline-flex h-10 items-center gap-1.5 rounded-full border border-border/70 bg-muted/40 px-3 text-xs font-medium text-foreground";
     const icon = document.createElement("span");
@@ -532,6 +558,7 @@ function createAttachmentChipDom(attachment: ComposerAttachmentToken) {
   const remove = document.createElement("button");
   remove.type = "button";
   remove.className = "absolute -right-1.5 -top-1.5 inline-flex h-5 w-5 items-center justify-center rounded-full border border-border bg-background text-xs leading-none text-muted-foreground shadow-sm transition-colors hover:bg-muted hover:text-foreground";
+  if (attachment.id.startsWith("task-")) remove.className += " opacity-0 focus-visible:opacity-100 group-hover/task:opacity-100";
   remove.title = "Remove";
   remove.setAttribute("aria-label", `Remove ${attachment.name}`);
   remove.dataset.attachmentRemoveId = attachment.id;
@@ -573,7 +600,7 @@ function updateAttachmentChipDom(dom: HTMLElement, attachment: ComposerAttachmen
     img.alt = attachment.name;
   }
   const label = dom.querySelector("span.truncate");
-  if (label) label.textContent = attachment.name;
+  if (label) label.textContent = attachment.id.startsWith("task-") ? taskReferenceTitle(attachment.name) : attachment.name;
 }
 
 type SerializedComposerAttachmentNode = Spread<
@@ -1350,7 +1377,9 @@ export const LexicalPromptEditor = forwardRef<LexicalPromptEditorHandle, EditorP
         - max-h caps the composer — long pastes / multi-paragraph drafts scroll
           inside the editor instead of pushing the transcript out of view.
       */}
-      <div className="relative">
+      {/* Margin, not padding: the placeholder is placed from this box's edge and
+          has to start exactly where the cursor does. */}
+      <div className={props.compact ? "relative" : "relative mx-2"}>
         <PlainTextPlugin
           contentEditable={
             <ContentEditable

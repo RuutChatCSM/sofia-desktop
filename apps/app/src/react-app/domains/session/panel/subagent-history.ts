@@ -40,3 +40,28 @@ export function subagentHistoryMessages(items: readonly SubagentHistoryItem[], s
     return [{id,role:item.type === "userMessage"?"user":"assistant",parts,metadata:{engine:{turnId,...(typeof item.phase === "string"?{phase:item.phase}:{}),...(typeof item.turnStartedAt === "number"?{turnStartedAt:item.turnStartedAt}:{}),...(typeof item.turnCompletedAt === "number"?{turnCompletedAt:item.turnCompletedAt}:{})}}}];
   });
 }
+
+type LiveItem = { id: string; turnId: string; type: string; status: string; item: Record<string, unknown>; text: string; thinking: string; output: string };
+
+/**
+ * The recorded conversation, brought up to this moment with what is streaming
+ * in: steps not written down yet, and the words of the ones still being written.
+ */
+export function withLiveItems(history: readonly SubagentHistoryItem[], live: readonly LiveItem[]): SubagentHistoryItem[] {
+  if (live.length === 0) return [...history];
+  const result = [...history];
+  const positions = new Map(history.map((entry, index) => [entry.item.id, index]));
+  for (const tracked of live) {
+    // Its assignment and injected context come from the record.
+    if (tracked.type === "userMessage") continue;
+    const position = positions.get(tracked.id);
+    if (position !== undefined && tracked.status !== "pending") continue;
+    const item: Record<string, unknown> = { ...tracked.item, id: tracked.id, type: tracked.type };
+    if (tracked.type === "agentMessage" && tracked.text) item.text = tracked.text;
+    if (tracked.type === "reasoning" && tracked.thinking) item.summary = [{ text: tracked.thinking }];
+    if (tracked.type === "commandExecution" && tracked.output && !item.aggregatedOutput) item.aggregatedOutput = tracked.output;
+    if (position === undefined) result.push({ turnId: tracked.turnId || history.at(-1)?.turnId || "live", item });
+    else result[position] = { ...result[position]!, item: { ...result[position]!.item, ...item } };
+  }
+  return result;
+}

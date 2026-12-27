@@ -1,4 +1,7 @@
 /** @jsxImportSource react */
+import { setTaskDragImage, TASK_DRAG_TYPE, useTaskDrag } from "../task-context";
+import { PullRequestIcon, usePullRequests } from "../pull-requests";
+import { useCodexSessionStore } from "../codex-session-store";
 import * as React from "react";
 import {
   AlertCircle,
@@ -27,6 +30,7 @@ import {
   SquarePen,
   Tag,
   X,
+  Check,
 } from "lucide-react";
 import { LazyMotion, Reorder, domMax, m, useDragControls } from "motion/react";
 
@@ -164,13 +168,17 @@ import { useWorkbenchStore } from "../chat/workbench-store";
 import { SidebarDestination } from "./sidebar-destination";
 import { SessionTitle } from "./session-title";
 
-/** Paper Desktop: unread #2FBE54, needs-action #E8933A (14px artboard → ~8px app). */
-const OUTCOME_DOT_UNREAD = "#2FBE54";
-const OUTCOME_DOT_NEEDS_ACTION = "#E8933A";
+/** Colour is state: green has news, amber is waiting for you. */
+const OUTCOME_DOT_UNREAD = "var(--studio-success)";
+const OUTCOME_DOT_NEEDS_ACTION = "var(--studio-attention)";
+
+const TOP_BUTTON = "rounded-lg text-sidebar-foreground/60 transition-colors hover:text-sidebar-foreground disabled:opacity-40";
 
 interface SessionLoadingIndicatorProps {
   status?: string;
   isActiveWork: boolean;
+  /** How much of the task's plan is done, from 0 to 1. */
+  progress?: number;
 }
 
 function ShowMoreSessionsButton({
@@ -183,7 +191,7 @@ function ShowMoreSessionsButton({
   return (
     <SidebarMenuSubItem>
       <SidebarMenuSubButton
-        className="h-8 text-[13px] text-muted-foreground"
+        className="h-7 text-[13px] text-muted-foreground"
         style={{ paddingInlineStart: sidebarRowPaddingInlineStart(0) }}
         onClick={onClick}
       >
@@ -195,12 +203,22 @@ function ShowMoreSessionsButton({
 }
 
 /** Glyph-lane activity only — never used for unread / completion. */
-function SessionLoadingIndicator({ status, isActiveWork }: SessionLoadingIndicatorProps) {
+function SessionLoadingIndicator({ status, isActiveWork, progress = 0 }: SessionLoadingIndicatorProps) {
   if (!isActiveWork) return <SidebarGlyphSlot />;
 
   const title = isSessionActivityStatus(status) && status !== "idle"
     ? getSessionActivityStatusLabel(status)
     : t("workspace_list.session_streaming");
+
+  // With a plan, the ring fills as its steps are done.
+  if (progress > 0) {
+    const label = `${title}, ${Math.round(progress * 100)}% of the plan done`;
+    return (
+      <SidebarGlyphSlot>
+        <span className="sofia-plan-ring" style={{ "--plan-progress": progress } as React.CSSProperties} role="img" aria-label={label} title={label} />
+      </SidebarGlyphSlot>
+    );
+  }
 
   // Same live glyph as the turn header, so "running" reads identically in the
   // sidebar and in the transcript.
@@ -220,7 +238,7 @@ interface SessionOutcomeIndicatorProps {
   needsAttention?: boolean;
 }
 
-/** Right-edge outcome: orange = needs you, green = unread result, none = read/idle. */
+/** Same lane as the working glyph: amber dot = needs you, green check = finished and unread. */
 function SessionOutcomeIndicator({ className, status, isActiveWork, isUnread, needsAttention = false }: SessionOutcomeIndicatorProps) {
   if (isActiveWork) return null;
 
@@ -242,11 +260,11 @@ function SessionOutcomeIndicator({ className, status, isActiveWork, isUnread, ne
   if (!isUnread) return null;
 
   return (
-    <span
+    <Check
       data-session-attention-indicator
-      className={cn("size-2 shrink-0 rounded-full", className)}
-      style={{ backgroundColor: OUTCOME_DOT_UNREAD }}
-      title={t("workspace_list.session_unread")}
+      role="img"
+      className={cn("size-3.5 shrink-0", className)}
+      style={{ color: OUTCOME_DOT_UNREAD }}
       aria-label={t("workspace_list.session_unread")}
     />
   );
@@ -1147,7 +1165,9 @@ export function AppSidebar(props: AppSidebarProps) {
     sessionNumberShortcutOs: props.sessionNumberShortcuts.os,
   }), [canArchiveSessions, canPrefetchSessions, props.sessionNumberShortcuts.os]);
 
-  const brandLogoUrl = useBrandLogoUrl();
+  // The window already says Sofia; the row is for an organization's own mark.
+  const configuredLogoUrl = useBrandLogoUrl();
+  const brandLogoUrl = configuredLogoUrl === DEFAULT_BRAND_LOGO_SRC ? null : configuredLogoUrl;
   const pinnedIds = useSessionManagementStore((state) => state.pinnedIds);
   const pinnedSessions = React.useMemo(() => {
     const sessionsById = new Map<string, GlobalPinnedSessionEntry>();
@@ -1162,6 +1182,18 @@ export function AppSidebar(props: AppSidebarProps) {
       return entry ? [entry] : [];
     });
   }, [pinnedIds, props.workspaceSessionGroups]);
+  const attentionIds = useNeedsAttentionSessionIds();
+  const needsYouSessions = React.useMemo(() => {
+    const entries: GlobalPinnedSessionEntry[] = [];
+    for (const group of props.workspaceSessionGroups) {
+      for (const session of partitionArchivedSessions(group.sessions).active) {
+        if (attentionIds.has(session.id) || isNeedsAttentionSessionStatus(props.sessionStatusById?.[session.id])) {
+          entries.push({ group, sessionId: session.id });
+        }
+      }
+    }
+    return entries;
+  }, [attentionIds, props.sessionStatusById, props.workspaceSessionGroups]);
   const archivedSessions = React.useMemo(() => {
     const entries: GlobalArchivedSessionEntry[] = [];
     for (const group of props.workspaceSessionGroups) {
@@ -1179,53 +1211,57 @@ export function AppSidebar(props: AppSidebarProps) {
         collapsible="offcanvas"
         className="mac:**:data-[sidebar=sidebar]:bg-transparent border-e-0 group-data-[side=left]:border-e-0"
       >
-        <div className="hidden h-12 mac:block mac:titlebar-drag"/>
+        <div className="hidden h-11 shrink-0 mac:block mac:titlebar-drag"/>
         {brandLogoUrl ? (
           <div
             data-testid="brand-logo"
-            className="flex h-16 shrink-0 items-center gap-3 px-5 pb-3 pt-2 mac:pt-0"
+            className="flex h-16 shrink-0 items-center px-[18px]"
           >
             <img
               src={brandLogoUrl}
-              alt={brandLogoUrl === DEFAULT_BRAND_LOGO_SRC ? "Sofia" : "Organization logo"}
+              alt="Organization logo"
               className="h-8 w-8 object-contain object-left"
             />
-            {brandLogoUrl === DEFAULT_BRAND_LOGO_SRC ? <span className="text-xl font-semibold tracking-tight">Sofia</span> : null}
           </div>
         ) : null}
-        {props.conversationHistory ? (
-          <div
-            className="flex shrink-0 items-center justify-end gap-0.5 px-2 pb-1 max-lg:hidden mac:absolute mac:right-1.5 mac:top-[7px] mac:z-50 mac:p-0 mac:titlebar-no-drag"
-            role="group"
-            aria-label="Conversation history controls"
-          >
+        {/* Beside the window's own controls: getting back, finding, being told. */}
+        <div className="flex shrink-0 items-center justify-end gap-0.5 px-2 pb-1 mac:absolute mac:right-1.5 mac:top-[5.5px] mac:z-50 mac:p-0 mac:titlebar-no-drag">
+          {props.conversationHistory ? (
+            <div className="flex items-center gap-0.5 max-lg:hidden" role="group" aria-label="Conversation history controls">
+              <Button
+                variant="ghost" size="icon-xs" className={TOP_BUTTON}
+                aria-label="Back in conversation history" title="Back in conversation history"
+                data-conversation-history-control="back"
+                disabled={!props.conversationHistory.canGoBack}
+                onClick={() => props.conversationHistory?.onNavigate("back")}
+              >
+                <ArrowLeft size={14} />
+              </Button>
+              <Button
+                variant="ghost" size="icon-xs" className={TOP_BUTTON}
+                aria-label="Forward in conversation history" title="Forward in conversation history"
+                data-conversation-history-control="forward"
+                disabled={!props.conversationHistory.canGoForward}
+                onClick={() => props.conversationHistory?.onNavigate("forward")}
+              >
+                <ArrowRight size={14} />
+              </Button>
+            </div>
+          ) : null}
+          {props.onOpenSessionSearch ? (
             <Button
-              variant="ghost"
-              size="icon-xs"
-              className="rounded-lg text-sidebar-foreground/60 transition-colors hover:text-sidebar-foreground disabled:opacity-40"
-              aria-label="Back in conversation history"
-              title="Back in conversation history"
-              data-conversation-history-control="back"
-              disabled={!props.conversationHistory.canGoBack}
-              onClick={() => props.conversationHistory?.onNavigate("back")}
+              variant="ghost" size="icon-xs" className={TOP_BUTTON}
+              aria-label={t("workspace_list.search_sessions")}
+              title={`${t("workspace_list.search_sessions")} (${isMacPlatform() ? "⌘⇧F" : "Ctrl+Shift+F"})`}
+              aria-keyshortcuts={isMacPlatform() ? "Meta+Shift+F" : "Control+Shift+F"}
+              onClick={props.onOpenSessionSearch}
             >
-              <ArrowLeft size={14} />
+              <Search size={14} />
             </Button>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              className="rounded-lg text-sidebar-foreground/60 transition-colors hover:text-sidebar-foreground disabled:opacity-40"
-              aria-label="Forward in conversation history"
-              title="Forward in conversation history"
-              data-conversation-history-control="forward"
-              disabled={!props.conversationHistory.canGoForward}
-              onClick={() => props.conversationHistory?.onNavigate("forward")}
-            >
-              <ArrowRight size={14} />
-            </Button>
-          </div>
-        ) : null}
-        <SidebarHeader className="mb-0 mt-2">
+          ) : null}
+          <NotificationBell variant="sidebar" />
+        </div>
+        <SidebarHeader className="mb-0 mac:mt-0 [&_[data-sidebar=menu-button]]:text-sidebar-foreground/75 [&_[data-sidebar=menu-button]]:gap-[9px] [&_[data-sidebar=menu-button]_svg]:mx-px [&_[data-sidebar=menu-button]_svg]:size-3.5">
           <SidebarMenu>
             <SidebarMenuItem>
               <SidebarMenuButton
@@ -1238,23 +1274,9 @@ export function AppSidebar(props: AppSidebarProps) {
               >
                 <SquarePen className="size-4" />
                 <span className="flex-1 truncate">{t("session.new_task")}</span>
+                <kbd className="ml-auto font-sans text-[11px] text-studio-faint max-lg:hidden pointer-coarse:hidden">{isMacPlatform() ? "⌘N" : "Ctrl+N"}</kbd>
               </SidebarMenuButton>
             </SidebarMenuItem>
-            {props.onOpenSessionSearch ? (
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  onClick={props.onOpenSessionSearch}
-                  aria-keyshortcuts={isMacPlatform() ? "Meta+Shift+F" : "Control+Shift+F"}
-                  className="text-sidebar-foreground/70"
-                >
-                  <Search className="size-4" />
-                  <span className="flex-1 truncate">{t("workspace_list.search_sessions")}</span>
-                  <kbd className="ml-auto font-sans text-[11px] tracking-wide text-sidebar-foreground/50 max-lg:hidden pointer-coarse:hidden">
-                    {isMacPlatform() ? "⌘⇧F" : "Ctrl+Shift+F"}
-                  </kbd>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            ) : null}
             {props.onOpenAutomations ? (
               <SidebarDestination
                 active={props.automationsActive === true}
@@ -1281,9 +1303,6 @@ export function AppSidebar(props: AppSidebarProps) {
               label={t("settings.tab_extensions")}
               onSelect={props.onOpenExtensions}
             />
-            <SidebarMenuItem>
-              <NotificationBell variant="sidebar-row" />
-            </SidebarMenuItem>
           </SidebarMenu>
         </SidebarHeader>
         <SidebarSplitPill
@@ -1298,8 +1317,11 @@ export function AppSidebar(props: AppSidebarProps) {
             data-slot="sidebar-content"
             data-sidebar="content"
             data-session-number-modifier-held={props.sessionNumberShortcuts.modifierHeld ? "true" : undefined}
-            className="no-scrollbar flex min-h-0 flex-1 flex-col gap-0 overflow-auto [--radius:var(--radius-md)] group-data-[collapsible=icon]:overflow-hidden"
+            className="no-scrollbar flex min-h-0 flex-1 flex-col gap-0 overflow-x-hidden overflow-y-auto [--radius:var(--radius-md)] group-data-[collapsible=icon]:overflow-hidden"
           >
+            {needsYouSessions.length > 0 ? (
+              <NeedsYouSessions entries={needsYouSessions} />
+            ) : null}
             {pinnedSessions.length > 0 ? (
               <GlobalPinnedSessions entries={pinnedSessions} />
             ) : null}
@@ -1358,6 +1380,57 @@ export function AppSidebar(props: AppSidebarProps) {
         </Sidebar>
       </SidebarSessionActionsContext.Provider>
     </SidebarContext.Provider>
+  );
+}
+
+/**
+ * Everything waiting on the user, across projects, before anything else. These
+ * are shortcuts: each task also keeps its place in its own project below.
+ */
+function NeedsYouSessions({ entries }: { entries: GlobalPinnedSessionEntry[] }) {
+  const ctx = useSidebarContext();
+  return (
+    <SidebarGroup data-needs-you-sessions className="pb-0 pt-3">
+      <SidebarGroupContent>
+        <div className="flex h-6 items-center justify-between pe-2 ps-2.5">
+          <span className={SIDEBAR_SECTION_LABEL}>{t("workspace_list.needs_you")}</span>
+          <span className="text-xs tabular-nums text-studio-attention">{entries.length}</span>
+        </div>
+        <ul className="flex flex-col">
+          {entries.map(({ group, sessionId }) => {
+            const session = group.sessions.find((item) => item.id === sessionId);
+            if (!session) return null;
+            const title = getDisplaySessionTitle(session.title);
+            const project = workspaceLabel(group.workspace);
+            return (
+              <li key={`${group.workspace.id}:${sessionId}`}>
+                <button
+                  type="button"
+                  data-needs-you-session-id={sessionId}
+                  aria-current={ctx.selectedSessionId === sessionId ? "page" : undefined}
+                  title={`${title} — ${project}`}
+                  className={cn(
+                    "flex h-7 w-full items-center gap-2 rounded-md pe-2 ps-2.5 text-start text-[13px] text-sidebar-foreground outline-hidden transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+                    ctx.selectedSessionId === sessionId && "bg-sidebar-accent",
+                  )}
+                  onClick={() => {
+                    useSessionManagementStore.getState().clearUnread(sessionId);
+                    useSessionManagementStore.getState().clearNeedsAttention(sessionId);
+                    ctx.onOpenSession(group.workspace.id, sessionId);
+                  }}
+                >
+                  <SidebarGlyphSlot>
+                    <span className="size-[7px] rounded-full bg-studio-attention" />
+                  </SidebarGlyphSlot>
+                  <span className="min-w-0 flex-1 truncate">{title}</span>
+                  <span className="max-w-20 shrink-0 truncate text-xs text-studio-faint">{project}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </SidebarGroupContent>
+    </SidebarGroup>
   );
 }
 
@@ -1596,7 +1669,7 @@ function WorkspaceHeader({
     <SidebarMenuButton
       {...props}
       className={cn(
-        "gap-2 group-hover/workspace-header:bg-sidebar-accent group-hover/workspace-header:text-sidebar-accent-foreground mac:group-hover/workspace-header:bg-black/5 dark:mac:group-hover/workspace-header:bg-white/10",
+        "h-7 gap-2 text-xs font-medium text-studio-muted group-hover/workspace-header:bg-sidebar-accent group-hover/workspace-header:text-sidebar-accent-foreground mac:group-hover/workspace-header:bg-black/5 dark:mac:group-hover/workspace-header:bg-white/10",
         statusLabel && "h-10",
       )}
       onClick={(event) => {
@@ -1751,8 +1824,8 @@ function WorkspaceSidebarGroup({
                   invalid HTML and hydrated as an error. Mirrors the actions
                   cluster below. */}
               {isConnecting ? null : (
-                <div className="absolute left-1.5 top-1/2 z-10 -translate-y-1/2">
-                  <WorkspaceAvatarPicker workspaceId={workspace.id} label={workspaceLabel(workspace)} />
+                <div className="absolute left-1.5 top-1/2 z-10 flex -translate-y-1/2">
+                  <WorkspaceAvatarPicker workspaceId={workspace.id} label={workspaceLabel(workspace)} sizeClass="size-3.5" />
                 </div>
               )}
               <div
@@ -1895,7 +1968,6 @@ function WorkspaceSidebarGroup({
   );
 }
 
-const SESSION_DRAG_TYPE = "application/x-sofia-session-id";
 const EMPTY_PINNED_IDS = new Set<string>();
 const UNGROUPED_GROUP_ID = "__sofia_ungrouped";
 
@@ -2124,7 +2196,7 @@ function GroupDropZone({ groupId, workspaceId, children }: {
         dragOver && "bg-accent/40 ring-1 ring-accent/60",
       )}
       onDragOver={(e) => {
-        if (e.dataTransfer.types.includes(SESSION_DRAG_TYPE)) {
+        if (e.dataTransfer.types.includes(TASK_DRAG_TYPE)) {
           e.preventDefault();
           setDragOver(true);
         }
@@ -2137,7 +2209,7 @@ function GroupDropZone({ groupId, workspaceId, children }: {
       }}
       onDrop={(e) => {
         setDragOver(false);
-        const sessionId = e.dataTransfer.getData(SESSION_DRAG_TYPE);
+        const sessionId = e.dataTransfer.getData(TASK_DRAG_TYPE);
         if (sessionId) {
           store.getState().assignGroup(workspaceId, sessionId, groupId);
         }
@@ -2527,6 +2599,12 @@ function SessionMenuItemImpl({
     itemRef.current?.scrollIntoView({ block: "nearest" });
   }, [isSelected, activityAt]);
 
+  const pullRequest = usePullRequests((state) => state.byTask[session.id]);
+  const planProgress = useCodexSessionStore((state) => {
+    const plan = state.sessions[session.id]?.plan;
+    return plan?.length ? plan.filter((step) => step.status === "completed").length / plan.length : 0;
+  });
+
   const openSession = () => {
     useSessionManagementStore.getState().clearUnread(session.id);
     useSessionManagementStore.getState().clearNeedsAttention(session.id);
@@ -2551,8 +2629,22 @@ function SessionMenuItemImpl({
   const dragProps = depth === 0 ? {
     draggable: true,
     onDragStart: (e: React.DragEvent) => {
-      e.dataTransfer.setData(SESSION_DRAG_TYPE, session.id);
-      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData(TASK_DRAG_TYPE, session.id);
+      e.dataTransfer.effectAllowed = "copyMove";
+      setTaskDragImage(e.dataTransfer, displayTitle);
+      const row = e.currentTarget;
+      // After the drag has begun: changing the page during dragstart cancels it.
+      setTimeout(() => {
+        row.setAttribute("data-dragging", "");
+        useTaskDrag.setState({ task: { sessionId: session.id, workspaceId, title: displayTitle } });
+      });
+    },
+    onDragEnd: (e: React.DragEvent) => {
+      const row = e.currentTarget;
+      setTimeout(() => {
+        row.removeAttribute("data-dragging");
+        useTaskDrag.setState({ task: null });
+      });
     },
   } : {};
 
@@ -2569,27 +2661,39 @@ function SessionMenuItemImpl({
     // Soft pill @ 11px radius from Paper; overlay tint adapts to theme
     // (light: --ow-light-hover ≈ black/5, dark: #FFFFFF17 ≈ white/9).
     // Nesting uses inline padding so each depth level steps 12px (not a binary nest).
-    "relative h-8 rounded-md transition-[padding,background-color] duration-75 pe-7 group-hover/menu-sub-item:pe-18 group-has-data-popup-open/menu-sub-item:pe-18 group-hover/menu-sub-item:bg-black/[0.05] dark:group-hover/menu-sub-item:bg-white/[0.09] data-active:bg-black/[0.07] dark:data-active:bg-white/[0.12] text-[13px] text-sidebar-foreground/80 data-active:text-sidebar-foreground",
+    "relative h-7 rounded-md transition-[padding,background-color] duration-75 pe-9 group-hover/menu-sub-item:pe-18 group-has-data-popup-open/menu-sub-item:pe-18 group-hover/menu-sub-item:bg-black/[0.05] dark:group-hover/menu-sub-item:bg-white/[0.09] data-active:bg-black/[0.07] dark:data-active:bg-white/[0.12] text-[13px] text-sidebar-foreground/80 data-active:text-sidebar-foreground",
   );
   const rowButtonStyle = {
     paddingInlineStart: sidebarRowPaddingInlineStart(visualDepth),
   } as const;
 
+  // Once a result has been seen, what is left of the task is its pull request.
+  const showsPullRequest = pullRequest && !isUnread && !needsAttention && !isNeedsAttentionSessionStatus(sessionActivityStatus);
+
   // Pinned/archived rows identify their workspace via the tooltip title
   // only — no workspace color dot in these sections.
-  const leading = (
-    <SessionLoadingIndicator status={sessionActivityStatus} isActiveWork={resolvedActiveWork} />
+  const leading = resolvedActiveWork ? (
+    <SessionLoadingIndicator status={sessionActivityStatus} isActiveWork progress={planProgress} />
+  ) : showsPullRequest ? (
+    <SidebarGlyphSlot><PullRequestIcon pullRequest={pullRequest} /></SidebarGlyphSlot>
+  ) : (
+    <SidebarGlyphSlot>
+      <SessionOutcomeIndicator
+        status={sessionActivityStatus}
+        isActiveWork={false}
+        isUnread={isUnread}
+        needsAttention={needsAttention}
+      />
+    </SidebarGlyphSlot>
   );
 
   const trailing = (
     <>
-      <SessionOutcomeIndicator
-        className="absolute right-3 top-1/2 -translate-y-1/2 opacity-100 group-hover/menu-sub-item:opacity-0 pointer-events-none select-none"
-        status={sessionActivityStatus}
-        isActiveWork={resolvedActiveWork}
-        isUnread={isUnread}
-        needsAttention={needsAttention}
-      />
+      {relativeTime ? (
+        <span aria-hidden="true" className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 select-none text-xs tabular-nums text-studio-faint max-lg:hidden pointer-coarse:hidden group-hover/menu-sub-item:opacity-0 group-focus-within/menu-sub-item:opacity-0 group-has-data-popup-open/menu-sub-item:opacity-0">
+          {relativeTime}
+        </span>
+      ) : null}
       <SessionHoverQuickActions
         sessionId={session.id}
         isPinned={isPinned}

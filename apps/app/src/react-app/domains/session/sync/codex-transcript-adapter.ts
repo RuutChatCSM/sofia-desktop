@@ -62,10 +62,19 @@ function trackedItemToUIMessageParts(item: CodexTrackedItem, sessionId: string):
 
   // AgentMessage / plan: normal text.
   const text = item.text || (isRecord(item.item) ? item.item.text as string : "") || "";
+  if (item.type === "agentMessage" && isReviewPayload(text)) return [];
   if (text) return [{ type: "text", text, state }];
 
   // Fall back to translated parts (e.g. fileChange -> patch).
   return parts as UIMessage["parts"];
+}
+
+/**
+ * A reviewer first answers the engine in JSON; the same findings follow as
+ * prose. Matched on its opening so it stays hidden while it streams in.
+ */
+export function isReviewPayload(text: string): boolean {
+  return /^\s*(?:```(?:json)?\s*)?\{\s*"findings"\s*:/.test(text);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

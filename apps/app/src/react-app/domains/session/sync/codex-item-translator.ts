@@ -43,7 +43,7 @@ function safeJson(value: unknown): unknown {
 /** Expand recorded nested calls without evaluating their original JavaScript. */
 export function codexItemToToolParts(item: Record<string,unknown>,sessionId:string,messageId:string,completed=false): DynamicToolUIPart[] {
   if(item.type==="networkStatus")return [{type:"dynamic-tool",toolName:"network_status",toolCallId:str(item.id)||messageId,state:"output-available",input:{message:item.text},output:str(item.text)}];
-  if(item.type==="contextCompaction")return [{type:"dynamic-tool",toolName:"context_compaction",toolCallId:str(item.id)||messageId,state:"output-available",input:{},output:"Context automatically compacted"}];
+  if(item.type==="contextCompaction")return [{type:"dynamic-tool",toolName:"context_compaction",toolCallId:str(item.id)||messageId,state:"output-available",input:{},output:"Chat compacted to free up context"}];
   const args=item.arguments;
   if(item.type==="commandExecution" && Array.isArray(item.commandActions) && item.commandActions.length>1 && item.commandActions.every(action=>isRecord(action)&&["read","search","listFiles"].includes(str(action.type))))return item.commandActions.filter(isRecord).flatMap((action,index)=>{
     const id=`${str(item.id)||messageId}:action:${index}`;

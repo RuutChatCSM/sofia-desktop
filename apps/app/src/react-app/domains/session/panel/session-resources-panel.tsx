@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { deriveRecordedSubagents, deriveCodexSubagents, mergeSessionSubagents } from "./session-subagents";
+import { openSubagents } from "./agent-view";
 import { SessionSubagentsSection } from "./session-subagents-section";
 import { isCollectibleArtifactTarget, isOpenableFileTarget, targetFromFile } from "../artifacts/open-target";
 import { FileText, Globe, Images, Link, Terminal, Plus } from "lucide-react";
@@ -109,8 +110,7 @@ export function SessionResourcesPanel({sessionId,onOpenFile,onOpenUrl,onReveal,f
       }}><FileText className="size-4"/>View all</button>:null}
     </div>:null}
     {!fullSources && !fullOutputs ? <SessionSubagentsSection agents={subagents} onOpen={()=>{
-      const store=usePanelTabStore.getState();const id=`subagents:${sessionId}`;
-      store.openTab(sessionId,{id,type:'subagents',label:'Subagents'});store.selectTab(sessionId,id);onReveal?.();
+      openSubagents(sessionId);onReveal?.();
     }}/> : null}
     {!fullSources && !fullOutputs && processes?.length?<div className="border-t border-border pt-3"><h3 className="mb-2 text-muted-foreground">Background processes</h3>{processes.map(process=><div key={process.processId} title={process.command} className="flex items-center gap-2 py-1"><Terminal className="size-4 shrink-0"/><span className="min-w-0 flex-1 truncate">{process.title || process.command}</span><span className="text-xs text-muted-foreground">{process.status}</span></div>)}</div>:null}
     {!fullOutputs ? <div className="border-t border-border pt-3"><div className="mb-2 flex items-center justify-between"><h2 className="text-muted-foreground">Sources</h2><Button size="icon-sm" variant="ghost" aria-label="Attach source files" onClick={()=>request('attach')}><Plus className="size-[18px]" /></Button></div>

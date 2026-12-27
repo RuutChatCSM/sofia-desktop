@@ -17,11 +17,15 @@ const CONTEXT_BLOCK_NAMES = [
   "recovered_thread_context",
   "sofia_internal_context",
   "codex_internal_context",
+  // The engine's own record of a finished review; its findings are also the answer.
+  "user_action",
 ];
 
 const LEADING_CONTEXT_BLOCK = new RegExp(
   `^\\s*<(${CONTEXT_BLOCK_NAMES.join("|")})(?:\\s+[^>]*)?>[\\s\\S]*?<\\/\\1>\\s*`,
 );
+/** What the engine writes as the user's message when a review is requested. */
+const REVIEW_PROMPT = /^\s*Review the current code changes \(staged, unstaged, and untracked files\) and provide prioritized findings\.\s*$/;
 const AGENTS_MD_HEADER = /^\s*#\s*AGENTS\.md instructions for [^\n]*\n+/;
 
 /**
@@ -33,7 +37,7 @@ export function stripInjectedCodexContext(text: string): string {
   let remaining = text;
   for (;;) {
     const stripped = remaining.replace(AGENTS_MD_HEADER, "").replace(LEADING_CONTEXT_BLOCK, "");
-    if (stripped === remaining) return remaining.trim();
+    if (stripped === remaining) return REVIEW_PROMPT.test(remaining) ? "Give me a second opinion on these changes." : remaining.trim();
     remaining = stripped;
   }
 }

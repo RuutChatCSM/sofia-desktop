@@ -2383,6 +2383,7 @@ function SettingsRouteContent(props: SettingsSurfaceProps = {}) {
       case "preferences":
         return (
           <PreferencesView
+            client={sofiaClient}
             busy={busy}
             showThinking={local.prefs.showThinking}
             onToggleShowThinking={() => {

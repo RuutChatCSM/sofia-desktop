@@ -97,7 +97,7 @@ function ExecutionIcon({ run }: { run: AutomationRun }) {
 
 function describeError(error: unknown) {
   if (error instanceof DenApiError) {
-    if (error.status === 401 || error.status === 403) return "Sign in to the selected Den organization to access Automations."
+    if (error.status === 401 || error.status === 403) return "Sign in to your organization to access Automations."
     if (error.status === 404) return "This Automation is no longer available."
     return error.message
   }
@@ -262,7 +262,7 @@ export function AutomationsPage(props: { providerCatalog?: AutomationProviderCat
       <div className="mx-auto max-w-xl p-6 pt-16">
         <Alert variant="warning">
           <Cloud aria-hidden="true" />
-          <AlertTitle>Sign in to Den to use Automations</AlertTitle>
+          <AlertTitle>Sign in to use Automations</AlertTitle>
           <AlertDescription>
             Den keeps Automation schedules and history. Cloud Automations can run while Desktop is offline; Desktop Automations run when this signed-in app is connected.
           </AlertDescription>
@@ -275,8 +275,8 @@ export function AutomationsPage(props: { providerCatalog?: AutomationProviderCat
       <div className="mx-auto max-w-xl p-6 pt-16">
         <Alert variant="warning">
           <AlertCircle aria-hidden="true" />
-          <AlertTitle>Select a Den organization</AlertTitle>
-          <AlertDescription>Automations belong to your active Den organization.</AlertDescription>
+          <AlertTitle>Select an organization</AlertTitle>
+          <AlertDescription>Automations belong to your active organization.</AlertDescription>
         </Alert>
       </div>
     )
@@ -505,7 +505,7 @@ export function AutomationsPage(props: { providerCatalog?: AutomationProviderCat
             <Card variant="outline">
               <CardHeader>
                 <CardTitle>{detail.revision.executionTarget === "cloud" ? "Organization cloud execution" : "Desktop execution"}</CardTitle>
-                <CardDescription>{detail.revision.executionTarget === "cloud" ? "Den wakes the Cloud runtime and runs this task headlessly without a desktop." : "Den keeps the schedule and durable history; your connected desktop runs the task locally."}</CardDescription>
+                <CardDescription>{detail.revision.executionTarget === "cloud" ? "Sofia Cloud wakes the runtime and runs this task headlessly without a desktop." : "Sofia Cloud keeps the schedule and durable history; your connected desktop runs the task locally."}</CardDescription>
               </CardHeader>
               <CardContent className="grid gap-3 text-sm sm:grid-cols-2">
                 <div className="min-w-0"><span className="text-muted-foreground">Model</span><p className="break-words">{describeAutomationModel(detail.revision.model, models)}</p></div>
@@ -635,7 +635,7 @@ export function AutomationsPage(props: { providerCatalog?: AutomationProviderCat
           open={archiveOpen}
           variant="danger"
           title="Archive Automation?"
-          message="Future runs will stop. Durable run history will remain available in Den."
+          message="Future runs will stop. Durable run history will remain available."
           confirmLabel="Archive"
           cancelLabel="Cancel"
           onCancel={() => setArchiveOpen(false)}
@@ -656,7 +656,7 @@ export function AutomationsPage(props: { providerCatalog?: AutomationProviderCat
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h2 className="text-xl font-semibold">Automations</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Scheduled durably in Den, with each Automation executed in its fixed Desktop or Organization cloud location.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Scheduled in Sofia Cloud, with each Automation executed in its fixed Desktop or Organization cloud location.</p>
         </div>
         <Button onClick={() => setSearchParams(new URLSearchParams({ create: "1" }))}><Plus />New Automation</Button>
       </div>

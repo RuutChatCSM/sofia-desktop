@@ -1,12 +1,10 @@
 /** @jsxImportSource react */
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 import { ArrowRight, X, Zap } from "lucide-react";
 
 import { DEFAULT_MODEL } from "@/app/constants";
-import { getResolvedThemeMode, subscribeToTheme } from "@/app/theme";
 import type { ComposerAttachment } from "@/app/types";
-import { resolveOrganizationPromptCardContent } from "@/components/chat/task-suggestions";
-import { useCheckDesktopRestriction, useOrgRestrictions } from "@/react-app/domains/cloud/desktop-config-provider";
+import { useCheckDesktopRestriction } from "@/react-app/domains/cloud/desktop-config-provider";
 import { useDenAuth } from "@/react-app/domains/cloud/den-auth-provider";
 import {
   getSofiaModelsActionUrl,
@@ -16,21 +14,9 @@ import {
   useSofiaModelsPromoEligibility,
 } from "@/react-app/domains/cloud/sofia-models-promo";
 import { usePlatform } from "@/react-app/kernel/platform";
-import { resolveExtensionIconSrc } from "@/react-app/design-system/extension-icon-src";
+import { StartHeading } from "./start-heading";
+import { StartSuggestions } from "./start-suggestions";
 import { NewTaskComposer, type NewTaskComposerContext } from "./new-task-composer";
-
-type HeroSuggestion = {
-  title: string;
-  description: string;
-  prompt: string;
-};
-
-const DEFAULT_SUGGESTIONS: HeroSuggestion[] = [
-  { title: "Understand this project", description: "An architecture map, grounded in your files.", prompt: "Explore this project and explain its architecture, main entry points, and how the pieces work together. Do not make changes." },
-  { title: "Build something", description: "Turn an idea into a working first version.", prompt: "Help me build a new feature in this project. Start by asking what I want to create, then inspect the relevant files." },
-  { title: "Find what needs attention", description: "Review changes and investigate problems.", prompt: "/review" },
-  { title: "Work with a document", description: "Make a clear draft from your source material.", prompt: "Help me turn source material into a clear document. Ask what I want to create and which files to use." },
-];
 
 export type SessionEmptyHeroProps = {
   providerCount: number;
@@ -45,29 +31,18 @@ export type SessionEmptyHeroProps = {
 
 /**
  * Paper "first chat" empty state: the real session composer front and
- * center with suggestion cards below. Suggestions come from desktop
- * policies (organization onboarding prompts) when configured, with
- * built-in defaults otherwise.
+ * center, with what this project is waiting for below it.
  */
 export function SessionEmptyHero(props: SessionEmptyHeroProps) {
   const [localPrompt, setLocalPrompt] = useState("");
   const prompt = props.composer?.draft ?? localPrompt;
   const setPrompt = props.composer?.onDraftChange ?? setLocalPrompt;
-  const orgRestrictions = useOrgRestrictions();
   const checkDesktopRestriction = useCheckDesktopRestriction();
   const canAddProviders = !checkDesktopRestriction({ restriction: "allowCustomProviders" });
   const platform = usePlatform();
   const denAuth = useDenAuth();
   const sofiaModelsPromoEligible = useSofiaModelsPromoEligibility();
   const [modelsPromoHidden, setModelsPromoHidden] = useState(isSofiaModelsPromoHidden);
-
-  // Monochrome Sofia marks product/UI presence: this hero repeats the mark the
-  // sidebar already shows in colour, so it uses the vector mark artwork, which
-  // stays crisp at 20px, instead of the full-colour rendering.
-  const resolvedTheme = useSyncExternalStore(subscribeToTheme, getResolvedThemeMode, getResolvedThemeMode);
-  const markSrc = resolveExtensionIconSrc(
-    resolvedTheme === "dark" ? "/sofia-mark-inverse.svg" : "/sofia-mark.svg",
-  );
 
   useEffect(() => {
     const handlePromoChanged = () => setModelsPromoHidden(isSofiaModelsPromoHidden());
@@ -85,18 +60,6 @@ export function SessionEmptyHero(props: SessionEmptyHeroProps) {
     !props.composer?.sofiaModelsEntitled &&
     onFreeStarterModel;
 
-  const organizationPrompts = orgRestrictions.onboardingPrompts;
-  const suggestions: HeroSuggestion[] = organizationPrompts !== undefined
-    ? organizationPrompts.map((orgPrompt, index) => {
-      const card = resolveOrganizationPromptCardContent({
-        prompt: orgPrompt,
-        description: orgRestrictions.onboardingPromptDescriptions?.[index],
-        index,
-      });
-      return { title: card.title, description: card.description, prompt: card.selectionPrompt };
-    })
-    : DEFAULT_SUGGESTIONS;
-
   const submit = (resolvedPrompt: string, attachments: ComposerAttachment[]) => {
     const trimmedPrompt = resolvedPrompt.trim();
     if (!trimmedPrompt || props.busy) return;
@@ -109,11 +72,8 @@ export function SessionEmptyHero(props: SessionEmptyHeroProps) {
   };
 
   return (
-    <div className="mx-auto w-full max-w-[800px] space-y-5 px-4 sm:px-6">
-      <h1 className="flex items-center gap-2.5 text-[15px] font-medium tracking-tight text-foreground">
-        <img src={markSrc} alt="" className="size-5" />
-        What are we working on?
-      </h1>
+    <div data-computer-preview-obstacle className="mx-auto w-full max-w-[672px] space-y-4 px-4 sm:px-6">
+      <StartHeading />
 
       <NewTaskComposer
         draft={prompt}
@@ -164,19 +124,14 @@ export function SessionEmptyHero(props: SessionEmptyHeroProps) {
         </button>
       ) : null}
 
-      <div className="flex flex-wrap gap-2">
-        {suggestions.map((suggestion) => (
-          <button
-            key={suggestion.title}
-            type="button"
-            title={suggestion.description}
-            className="rounded-full border border-border px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-dls-accent"
-            onClick={() => fillPrompt(suggestion.prompt)}
-          >
-            {suggestion.title}
-          </button>
-        ))}
-      </div>
+      <StartSuggestions
+        client={props.composer?.client ?? null}
+        workspaceId={props.composer?.workspaceId ?? null}
+        onPrompt={fillPrompt}
+        onOpenTask={props.composer?.onOpenTask}
+        onOpenExtensions={props.composer?.onOpenSettingsSection ? () => props.composer?.onOpenSettingsSection?.("mcps") : undefined}
+        className="pt-2"
+      />
     </div>
   );
 }

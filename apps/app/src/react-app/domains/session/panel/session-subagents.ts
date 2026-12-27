@@ -1,7 +1,7 @@
 import type { UIMessage } from "ai";
 import { isTaskToolPart, type TaskToolPart } from "@/lib/build-in-tools";
 
-export type SessionSubagent = { id: string; title: string; status: "working" | "done" | "failed" | "stopped" | "unknown"; part?: TaskToolPart; message?: string; threadId?: string; updatedAt?: string };
+export type SessionSubagent = { id: string; title: string; status: "working" | "done" | "failed" | "stopped" | "unknown"; part?: TaskToolPart; message?: string; threadId?: string; startedAt?: string; updatedAt?: string; activity?: string; result?: string };
 
 /** Actual engine task calls, deduplicated across replayed message boundaries. */
 export function deriveSessionSubagents(messages: readonly UIMessage[]): SessionSubagent[] {
@@ -55,23 +55,24 @@ export function deriveCodexSubagents(items: readonly { item: Record<string, unkn
   return [...agents.values()];
 }
 
+/** A worker's own record (dated) outranks the transcript, which only notes that it started. */
 export function mergeSessionSubagents(taskAgents: readonly SessionSubagent[] | undefined, codexAgents: readonly SessionSubagent[]): SessionSubagent[] {
   const agents = new Map((taskAgents ?? []).map(agent => [agent.threadId || agent.id, agent]));
   for (const agent of codexAgents) {
     const key=agent.threadId || agent.id;
     const previous=agents.get(key);
-    agents.set(key,{...previous,...agent,...(previous?.title && !/^(?:Subagent|Subagent task)$/i.test(previous.title)?{title:previous.title}:{}), ...(agent.status === "unknown" && previous ? { status: previous.status } : {}) });
+    agents.set(key,{...previous,...agent,...(previous?.title && !/^(?:Subagent|Subagent task)$/i.test(previous.title)?{title:previous.title}:{}), ...(previous && (agent.status === "unknown" || (previous.updatedAt && previous.status !== "unknown")) ? { status: previous.status } : {}) });
   }
   return [...agents.values()];
 }
 
 
 /** Persisted ancestry proves membership, not successful completion. */
-export function deriveRecordedSubagents(sessions: readonly {threadId:string;title:string;status:string;agentNickname?:string;agentPath?:string;agentStatus?:string;agentUpdatedAt?:string}[]): SessionSubagent[]{
+export function deriveRecordedSubagents(sessions: readonly {threadId:string;title:string;status:string;agentNickname?:string;agentPath?:string;agentStatus?:string;agentUpdatedAt?:string;agentActivity?:string;agentResult?:string;created?:string}[]): SessionSubagent[]{
   return sessions.map(session=>{
     const pathName=session.agentPath?.split("/").filter(Boolean).at(-1)?.replace(/[_-]+/g," ");
     const title=!/^(?:New session|New Sofia task|Sofia task|Subagent|Subagent task)$/i.test(session.title) && session.title.trim()?session.title:pathName?pathName.charAt(0).toUpperCase()+pathName.slice(1):session.agentNickname || "Subagent";
     const status=session.agentStatus==="completed"?"done":session.agentStatus==="failed"?"failed":session.agentStatus==="interrupted"?"stopped":session.agentStatus==="working" || session.status==="running"?"working":session.status==="error"?"failed":"unknown";
-    return {id:session.threadId,threadId:session.threadId,title,status,...(session.agentUpdatedAt?{updatedAt:session.agentUpdatedAt}:{})};
+    return {id:session.threadId,threadId:session.threadId,title,status,...(session.created?{startedAt:session.created}:{}),...(session.agentUpdatedAt?{updatedAt:session.agentUpdatedAt}:{}),...(session.agentActivity?{activity:session.agentActivity}:{}),...(session.agentResult?{result:session.agentResult}:{})};
   });
 }
