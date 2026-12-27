@@ -27,8 +27,8 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Fetch dev
-        run: git fetch origin dev
+      - name: Fetch main
+        run: git fetch origin main
 
       - name: Audit release path
         env:
@@ -45,8 +45,8 @@ jobs:
             exit 0
           fi
 
-          if git merge-base --is-ancestor "$(git rev-list -n1 "$TAG")" origin/dev; then
-            echo "PR-first release; tag commit is on dev; no action" >> "$GITHUB_STEP_SUMMARY"
+          if git merge-base --is-ancestor "$(git rev-list -n1 "$TAG")" origin/main; then
+            echo "PR-first release; tag commit is on main; no action" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
 
@@ -73,18 +73,18 @@ jobs:
 
           body_file="$RUNNER_TEMP/post-hoc-review.md"
           cat > "$body_file" <<EOF
-          This tag points at a commit that was not on \`dev\` when it was released
+          This tag points at a commit that was not on \`main\` when it was released
           (tag-first expedited path — versions live in tags, so no bump commit exists).
 
           - [ ] Reason / incident link:
           - [ ] Release App run: $release_runs_url
           - [ ] Triggering audit run: $TRIGGER_RUN_URL
-          - [ ] Tagged commit ($tag_commit) landed on \`dev\` through a reviewed PR
+          - [ ] Tagged commit ($tag_commit) landed on \`main\` through a reviewed PR
           - [ ] Reviewed by someone other than the release actor
 
           Release actor: @$ACTOR
 
-          Only the reviewer closes this issue, per [the emergency-change policy]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/dev/docs/EMERGENCY-CHANGES.md).
+          Only the reviewer closes this issue, per [the emergency-change policy]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs/EMERGENCY-CHANGES.md).
           EOF
 
           issue_url="$(gh issue create \

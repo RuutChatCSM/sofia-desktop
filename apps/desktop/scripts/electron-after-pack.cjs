@@ -3,13 +3,22 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const asar = require("@electron/asar");
 
+// Mirrors the Arch enum in builder-util, which this package does not depend on.
+const Arch = ["ia32", "x64", "armv7l", "arm64", "universal"];
+
 const computerUseHelperAppName = "Sofia Computer Use.app";
 
-const sidecarBases = [
-  "engine",
-];
+// The engine, plus the programs it starts to sandbox commands. It looks for
+// those beside its own executable, so a package without them cannot sandbox.
+function sidecarBases(platformName) {
+  if (platformName === "win32") return ["sofia", "sofia-windows-sandbox-setup", "sofia-command-runner"];
+  if (platformName === "linux") return ["sofia", "bwrap"];
+  return ["sofia"];
+}
 
-function targetTriple(platformName, arch) {
+function targetTriple(platformName, archValue) {
+  // electron-builder passes its numeric Arch enum, not a name.
+  const arch = typeof archValue === "number" ? Arch[archValue] : archValue;
   if (platformName === "darwin") {
     if (arch === "arm64") return "aarch64-apple-darwin";
     if (arch === "x64") return "x86_64-apple-darwin";
@@ -107,13 +116,13 @@ function signComputerUseHelper(context) {
     throw new Error(`Missing Computer Use helper app at ${helperPath}`);
   }
 
+  // prepare-computer-use-helper.mjs already signed it, with a Developer ID when
+  // one is available. Never replace that with a weaker ad-hoc signature.
   const identity = process.env.SOFIA_COMPUTER_USE_CODESIGN_IDENTITY
     || process.env.CSC_NAME
-    || process.env.APPLE_CODESIGN_IDENTITY
-    || "-";
-  const args = ["--force", "--deep", "--options", "runtime", "--sign", identity];
-  if (identity !== "-") args.push("--timestamp");
-  args.push(helperPath);
+    || process.env.APPLE_CODESIGN_IDENTITY;
+  if (!identity) return;
+  const args = ["--force", "--deep", "--options", "runtime", "--sign", identity, "--timestamp", helperPath];
 
   const result = spawnSync("codesign", args, { stdio: "inherit" });
   if (result.error) throw result.error;
@@ -122,14 +131,17 @@ function signComputerUseHelper(context) {
   }
 }
 
-function copyExecutableTargetToAlias(sidecarsDir, targetName, aliasName) {
+function moveExecutableTargetToAlias(sidecarsDir, targetName, aliasName) {
   const targetPath = path.join(sidecarsDir, targetName);
   if (!fs.existsSync(targetPath)) {
     throw new Error(`Missing packaged sidecar for target: ${targetName}`);
   }
 
   const aliasPath = path.join(sidecarsDir, aliasName);
-  fs.copyFileSync(targetPath, aliasPath);
+  // Move, not copy: the engine is hundreds of megabytes and only the plain name
+  // is looked up at runtime.
+  fs.rmSync(aliasPath, { force: true });
+  fs.renameSync(targetPath, aliasPath);
   try {
     fs.chmodSync(aliasPath, 0o755);
   } catch {
@@ -140,21 +152,24 @@ function copyExecutableTargetToAlias(sidecarsDir, targetName, aliasName) {
 async function afterPack(context) {
   verifyRuntimeDependencies(context);
   const triple = targetTriple(context.electronPlatformName, context.arch);
-  if (!triple) return;
+  if (!triple) {
+    throw new Error(`Unsupported package target: ${context.electronPlatformName} ${context.arch}`);
+  }
 
   const sidecarsDir = resolveSidecarsDir(context);
-  if (!sidecarsDir || !fs.existsSync(sidecarsDir)) return;
+  if (!sidecarsDir || !fs.existsSync(sidecarsDir)) {
+    throw new Error(`Missing packaged sidecars at ${sidecarsDir || context.appOutDir}`);
+  }
 
   const isWindows = context.electronPlatformName === "win32";
   const executableSuffix = isWindows ? ".exe" : "";
   const keep = new Set();
 
-  for (const base of sidecarBases) {
+  for (const base of sidecarBases(context.electronPlatformName)) {
     const aliasName = `${base}${executableSuffix}`;
     const targetName = `${base}-${triple}${executableSuffix}`;
-    copyExecutableTargetToAlias(sidecarsDir, targetName, aliasName);
+    moveExecutableTargetToAlias(sidecarsDir, targetName, aliasName);
     keep.add(aliasName);
-    keep.add(targetName);
   }
 
   const versionsAlias = "versions.json";
@@ -165,7 +180,6 @@ async function afterPack(context) {
   }
   fs.copyFileSync(versionsTargetPath, path.join(sidecarsDir, versionsAlias));
   keep.add(versionsAlias);
-  keep.add(versionsTarget);
 
   for (const entry of fs.readdirSync(sidecarsDir)) {
     if (!keep.has(entry)) {
@@ -179,3 +193,5 @@ async function afterPack(context) {
 module.exports = afterPack;
 module.exports.default = afterPack;
 module.exports.normalizeAsarEntryPath = normalizeAsarEntryPath;
+module.exports.sidecarBases = sidecarBases;
+module.exports.targetTriple = targetTriple;
