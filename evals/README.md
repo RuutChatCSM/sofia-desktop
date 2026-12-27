@@ -121,21 +121,6 @@ directory ID, record name, or `latest` at
 publish time. Custom screenshots and recordings are supplementary and
 never determine the pass/fail verdict.
 
-## Standalone isolated Den
-
-For an isolated Den API without Electron or Den Web, use the development helper:
-
-```bash
-pnpm --dir evals dev:den -- up --port 8891 --database sofia_den_my_eval --seed
-pnpm --dir evals dev:den -- down --port 8891 --drop-database
-```
-
-The port and database are generated when omitted. The helper starts MySQL,
-pushes the current schema, and prints the eval URL exports and teardown command.
-It also adds the printed `SOFIA_EVAL_DEN_WEB_URL` to the trusted origins;
-without that origin, Better Auth rejects eval sign-in with
-`403 INVALID_ORIGIN`.
-
 ## Daytona E2E tests
 
 Start the maintained Electron sandbox path:

@@ -18,26 +18,22 @@ function runMatched(...changedFiles: string[]): string {
 }
 
 test("the soft spec-impact snapshot identifies uncovered and covered contract changes", ({ evidence }) => {
-  const uncovered = run("ee/apps/den-api/src/workflow-runs.ts")
+  const uncovered = run("evals/runner/stack-suite.ts")
   expect(uncovered).toContain("Needs attention")
-  expect(uncovered).toContain("den.workflow-receipts")
+  expect(uncovered).toContain("evals.daytona-e2e-regression-suite")
   expect(uncovered).toContain("::warning title=Spec impact snapshot::")
   expect(uncovered).toContain("Matched E2E tests:")
 
-  const covered = run(
-    "ee/apps/den-api/src/workflow-runs.ts",
-    "evals/specs/generated-artifact-views.e2e.test.ts",
-  )
+  const covered = run("evals/runner/stack-suite.ts", "evals/specs/spec-impact.test.ts")
   expect(covered).toContain("Covered by a changed E2E test")
   expect(covered).not.toContain("::warning title=Spec impact snapshot::")
 
-  const matched = JSON.parse(runMatched("ee/apps/den-api/src/workflow-runs.ts"))
-  expect(matched).toContain("evals/specs/workflows.e2e.test.ts")
-  expect(matched).toContain("evals/specs/generated-artifact-views.e2e.test.ts")
+  const matched = JSON.parse(runMatched("evals/runner/stack-suite.ts"))
+  expect(matched).toContain("evals/specs/spec-impact.test.ts")
 
   evidence.recordAssertionEvidence(
-    "Implementation changes map to their E2E tests",
-    "The advisory report warned without a mapped E2E test change and cleared when the generated Artifact view E2E test changed.",
+    "Implementation changes map to their tests",
+    "The advisory report warned without a mapped test change and cleared when the mapped spec-impact test changed.",
     true,
   )
 })

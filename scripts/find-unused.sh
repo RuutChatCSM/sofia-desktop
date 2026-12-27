@@ -31,10 +31,8 @@ INFRA_GLOBS=(
   # Docker
   "packaging/docker/Dockerfile*"
   "packaging/docker/docker-compose*.yml"
-  "ee/apps/den-worker-runtime/Dockerfile*"
   # Deployment
   "apps/app/vercel.json"
-  "ee/apps/den-web/vercel.json"
   # Tauri
   "apps/desktop/src-tauri/tauri.conf.json"
   # Monorepo orchestration
@@ -43,15 +41,6 @@ INFRA_GLOBS=(
   "apps/app/vite.config.ts"
   "apps/story-book/vite.config.ts"
   "apps/ui-demo/vite.config.ts"
-  "ee/apps/den-web/next.config.js"
-  "ee/apps/den-web/postcss.config.js"
-  "ee/apps/den-web/tailwind.config.js"
-  "ee/apps/landing/next.config.js"
-  "ee/apps/landing/postcss.config.js"
-  "ee/apps/landing/tailwind.config.js"
-  "ee/packages/den-db/drizzle.config.ts"
-  "ee/packages/den-db/tsup.config.ts"
-  "ee/packages/utils/tsup.config.ts"
   "packages/ui/tsup.config.ts"
   # Build scripts (all)
   "scripts/*.mjs"
@@ -63,8 +52,6 @@ INFRA_GLOBS=(
   "apps/*/scripts/*.mjs"
   "apps/*/scripts/*.ts"
   "apps/*/scripts/*.sh"
-  "ee/apps/*/scripts/*.mjs"
-  "ee/apps/*/scripts/*.sh"
   # .engine skills/commands that may invoke source
   ".sofia/skills/*/scripts/*.sh"
   ".sofia/skills/*/*.sh"
@@ -80,8 +67,6 @@ CONVENTION_PATTERNS=(
 
 # File-based routing directories — files here are entry points by convention
 ROUTING_DIRS=(
-  "ee/apps/den-web/app/"
-  "ee/apps/landing/app/"
 )
 
 # Paths to ignore entirely
@@ -277,7 +262,7 @@ for filepath in "${UNUSED_FILES[@]}"; do
 
   # ── Check 3: File-based routing dirs ──
   if [ "$status" = "safe" ]; then
-    for dir in "${ROUTING_DIRS[@]}"; do
+    for dir in ${ROUTING_DIRS[@]+"${ROUTING_DIRS[@]}"}; do
       if [[ "$filepath" == "$dir"* ]]; then
         status="routing"
         refs="file-based route ($dir)"

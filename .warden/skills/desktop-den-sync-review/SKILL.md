@@ -9,7 +9,7 @@ break or drift the contract between the desktop app and den (the cloud API)?
 
 Deployment model — this asymmetry is the whole point of the review:
 
-- Den (`ee/apps/den-api`) deploys continuously; the latest code is live for
+- Den (now the `sofia-cloud` Rails app, a separate repository) deploys continuously; the latest code is live for
   everyone almost immediately.
 - The desktop app is published on a release cadence and users update slowly,
   so ALREADY-PUBLISHED desktop builds keep calling whatever den surface they
@@ -21,7 +21,8 @@ Contract surfaces:
   client), `apps/app/src/app/lib/den-types.ts` and the other
   `apps/app/src/app/lib/den-*.ts` helpers, `apps/app/src/react-app/domains/cloud/`,
   and `apps/desktop/`.
-- Den side: `ee/apps/den-api/src/routes/`.
+- Den side: lives in the `sofia-cloud` repository and is not in this diff.
+  Judge drift from the client side and the shared schemas alone.
 - Shared schemas: `packages/types/src/den/` (zod schemas imported by both
   sides).
 
@@ -46,7 +47,8 @@ Report a HIGH (blocking) finding only in these two cases:
    change.
 2. Desktop-ahead dependency. The diff adds desktop/client code that calls a
    den route or reads a den response field that is introduced in this same
-   diff or does not exist in `ee/apps/den-api/src/routes/` at all. The fix is
+   diff or is not already described by the shared schemas in
+   `packages/types/src/den/`. The fix is
    a phased rollout: land and deploy the den API first, then ship the desktop
    consumption separately once the API is live.
 

@@ -2,7 +2,7 @@ import { createAndSelectWorkspace, signInDesktopAs } from "@sofia/behaviors";
 import type { Surface } from "@sofia/cdp";
 import { desktop } from "@sofia/hosts";
 import type { DesktopHandle, Host } from "@sofia/hosts";
-import type { Den } from "./server.ts";
+import type { Den } from "./den-types.ts";
 import type { Place } from "./place.ts";
 
 export interface AppOptions {

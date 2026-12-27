@@ -32,7 +32,7 @@
     "package:electron:updater": "pnpm run build:electron && pnpm exec electron-builder --config electron-builder.updater.yml --publish never"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.29.0",
+    "@modelcontextprotocol/sdk": "^1.32.0",
     "@sofia/enterprise-mcp-client": "workspace:*",
     "@sofia/paths": "workspace:*",
     "@sentry/electron": "^7.16.0",

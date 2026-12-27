@@ -27,13 +27,11 @@ The helper uses the VNC snapshot, starts noVNC/Vite/Electron, and prints the
 URLs. If the snapshot is missing, create it with
 `bash .devcontainer/create-daytona-sofia-snapshot.sh`.
 
-Use the Daytona setup as four reusable pieces. Prefer the focused skills when a
+Use the Daytona setup as reusable pieces. Prefer the focused skills when a
 request names one piece directly:
 
 - `test-on-daytona.sh` for the real Electron/noVNC/CDP sandbox.
 - `daytona-flow-validator` for the observe -> act -> assert -> evidence loop.
-- `test-server-on-daytona.sh` for the cloud Den server sandbox.
-- `daytona-electron-den` for Electron connected to a Daytona Den server.
 - `daytona-chrome-cdp` for standalone Chrome in the sandbox, separate from Electron.
 - `sofia-eval-secrets:/daytona-secrets` for provider keys and eval-only secrets.
 - `sofia-eval-artifacts:/daytona-artifacts` for screenshots, validation notes, and recordings.

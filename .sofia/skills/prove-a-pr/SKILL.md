@@ -45,9 +45,7 @@ description: Prove a PR, prepare merge verification, publish all evidence, check
 
 ```bash
 pnpm --filter @sofia/types build
-pnpm --filter @sofia-ee/den-db build
 pnpm --filter @sofia/email build
-pnpm dev:den:mysql
 ```
 
 - Local `server()` requires MySQL at `127.0.0.1:3306`; unbuilt workspace

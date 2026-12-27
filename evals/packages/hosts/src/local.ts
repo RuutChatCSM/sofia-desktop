@@ -4,9 +4,13 @@ import { access, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promise
 import { homedir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { allocateFreePort, allocateFreePorts, listTargets, waitForCdp } from "@sofia/cdp";
-import { ensureDenStack } from "../../../runner/den-stack.ts";
 import type { ChildProcess } from "node:child_process";
 import type { DisposableHost, SurfaceHandle, ElectronSurfaceOptions, ChromeSurfaceOptions, DenServiceOptions, DenServiceHandle, ShareLinks } from "./types.ts";
+
+// The Den cloud stack moved to sofia-cloud. This host no longer provisions it.
+async function ensureDenStack(_options: Record<string, unknown>): Promise<never> {
+  throw new Error("The Den stack moved to sofia-cloud; local Den hosting is no longer available in this repository.");
+}
 
 type OrgMode = "single_org" | "multi_org";
 
