@@ -1,0 +1,63 @@
+name: Computer Use Comparison
+
+# Temporary: compares candidate Windows computer-use drivers. Runs only on its
+# own branch and publishes nothing.
+on:
+  push:
+    branches: [test/windows-computer-use]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    env:
+      DO_NOT_TRACK: "1"
+      CUA_DRIVER_RS_TELEMETRY_ENABLED: "0"
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Download pinned drivers and verify checksums
+        run: |
+          $ErrorActionPreference = "Stop"
+          gh release download cua-driver-rs-v0.87.0 --repo trycua/cua --pattern "*windows-x86_64*" --pattern "checksums.txt" --dir dl/cua
+          gh release download v1.4.1 --repo vercel-labs/agent-desktop --pattern "agent-desktop-v1.4.1-x86_64-pc-windows-msvc.tar.gz" --pattern "*sha*" --pattern "*SHA*" --pattern "*sum*" --dir dl/ad --clobber
+          Get-ChildItem dl -Recurse -File | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_.FullName }
+          foreach ($dir in "dl/cua", "dl/ad") {
+            $sums = Get-ChildItem $dir -File | Where-Object Name -match "sum|sha256" | Get-Content -Raw
+            Get-ChildItem $dir -File | Where-Object Name -match "(zip|tar\.gz)$" | ForEach-Object {
+              $hash = (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower()
+              if (-not "$sums".ToLower().Contains($hash)) { throw "No published checksum matches $($_.Name)" }
+              "verified $($_.Name)"
+              New-Item -ItemType Directory -Force "bin/$($_.BaseName)" | Out-Null
+              tar -xf $_.FullName -C "bin/$($_.BaseName)"
+            }
+          }
+          Get-ChildItem bin -Recurse -Filter *.exe | ForEach-Object { "$($_.Length) $($_.FullName)" }
+      - name: Record the tools each driver offers
+        run: |
+          $cua = (Get-ChildItem bin -Recurse -Filter cua-driver.exe | Select-Object -First 1).FullName
+          $ad = (Get-ChildItem bin -Recurse -Filter agent-desktop.exe | Select-Object -First 1).FullName
+          New-Item -ItemType Directory -Force out | Out-Null
+          & $cua --help | Out-File out/cua-help.txt
+          & $cua mcp --help | Out-File out/cua-mcp-help.txt
+          & $ad --help | Out-File out/ad-help.txt
+          & $ad skills get windows | Out-File out/ad-windows-skill.txt
+          & $ad skills get desktop | Out-File out/ad-desktop-skill.txt
+          node scripts/computer-use-comparison/discover.mjs out/cua-tools.json $cua mcp --legacy-mcp
+          node scripts/computer-use-comparison/discover.mjs out/ad-tools.json $ad mcp
+          "session: $((Get-Process -Id $PID).SessionId)"; query session
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: driver-discovery
+          path: out
+          retention-days: 7
