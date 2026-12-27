@@ -93,6 +93,7 @@ import {
 } from "./sentry.mjs";
 import { installStdioErrorHandlers } from "./stdio-errors.mjs";
 import { installMainErrorGuards } from "./main-error-guard.mjs";
+import { terminalShellLaunch } from "./terminal-shell.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_ROOT = path.resolve(__dirname, "../../..");
@@ -199,6 +200,7 @@ const uiControlServer = createUiControlServer({
 });
 
 const terminalProcesses = new Map();
+const terminalOwners = new Set();
 let nextTerminalId = 1;
 
 function defaultTerminalShell() {
@@ -2733,11 +2735,9 @@ ipcMain.handle("sofia:terminal:create", async (event, options = {}) => {
   const rows = Number.isFinite(options?.rows) ? Math.max(5, Math.floor(options.rows)) : 24;
   const terminalId = `term_${nextTerminalId++}`;
   const shellPath = defaultTerminalShell();
-  const child = pty.spawn(shellPath, [], {
-    name: "xterm-256color",
-    cols,
-    rows,
-    cwd,
+  const launch = await terminalShellLaunch({
+    shellPath,
+    directory: path.join(app.getPath("userData"), "terminal-shell", "zsh"),
     env: {
       ...process.env,
       TERM: "xterm-256color",
@@ -2745,9 +2745,22 @@ ipcMain.handle("sofia:terminal:create", async (event, options = {}) => {
       SOFIA_TERMINAL: "1",
     },
   });
+  const child = pty.spawn(shellPath, launch.args, {
+    name: "xterm-256color",
+    cols,
+    rows,
+    cwd,
+    env: launch.env,
+  });
 
   terminalProcesses.set(terminalId, { process: child, webContentsId: event.sender.id });
-  event.sender.once("destroyed", () => killTerminalsForWebContents(event.sender.id));
+  if (!terminalOwners.has(event.sender.id)) {
+    const ownerId = event.sender.id;
+    terminalOwners.add(ownerId);
+    event.sender.once("destroyed", () => { terminalOwners.delete(ownerId); killTerminalsForWebContents(ownerId); });
+    // A reloaded page has lost its views; shells nobody can reach must not linger.
+    event.sender.on("did-navigate", () => killTerminalsForWebContents(ownerId));
+  }
   child.onData((data) => {
     if (event.sender.isDestroyed()) return;
     event.sender.send("sofia:terminal:data", { terminalId, data });
@@ -2774,6 +2787,13 @@ ipcMain.handle("sofia:terminal:kill", (event, terminalId) => {
   const terminal = terminalForSender(event, terminalId);
   if (!terminal) return;
   killTerminal(String(terminalId));
+});
+// What is in the foreground: the shell itself, or the program it is running.
+ipcMain.handle("sofia:terminal:foreground", (event, terminalId) => {
+  const terminal = terminalForSender(event, terminalId);
+  if (!terminal) return null;
+  const name = path.basename(String(terminal.process.process ?? "")).replace(/^-/, "");
+  return { name, busy: name !== "" && name !== path.basename(defaultTerminalShell()) };
 });
 
 browserPanel.registerIpc(ipcMain);

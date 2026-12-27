@@ -18,52 +18,19 @@ describe("peek shield document", () => {
     assert.ok(url.endsWith("#sofia-internal-peek-shield"));
   });
 
-  it("keeps its chrome for hover only", () => {
-    // Resting state: the page and nothing else. No always-on title bar, which
-    // is what made the card read as a miniature browser window.
-    assert.match(PEEK_SHIELD_DOCUMENT, /\.chrome \{[^}]*opacity: 0/);
-    assert.match(PEEK_SHIELD_DOCUMENT, /body\[data-hover\] \.chrome \{ opacity: 1; \}/);
-    // Chrome goes quiet again on its own, so an idle card shows no controls.
-    assert.match(PEEK_SHIELD_DOCUMENT, /setTimeout\(function \(\) \{ body\.removeAttribute\("data-hover"\); \}, 1200\)/);
-    // And no giant centred call to action standing in for a real affordance.
-    assert.doesNotMatch(PEEK_SHIELD_DOCUMENT, /Open Browser/);
-    assert.match(PEEK_SHIELD_DOCUMENT, /cursor: grab/);
+  it("draws nothing over the page until it is hovered, then one close button", () => {
+    assert.match(PEEK_SHIELD_DOCUMENT, /body:hover \.ring/);
+    assert.match(PEEK_SHIELD_DOCUMENT, /opacity: 0;/);
+    assert.equal(PEEK_SHIELD_DOCUMENT.match(/<button/g).length, 1);
+    assert.match(PEEK_SHIELD_DOCUMENT, /aria-label="Hide browser preview"/);
+    assert.doesNotMatch(PEEK_SHIELD_DOCUMENT, /mask|gradient/);
   });
 
-  it("masks all four native corners with the app's surface colour", () => {
-    assert.match(PEEK_SHIELD_DOCUMENT, /\.mask \{[^}]*background: var\(--peek-frame\)/);
-    // An inverse quarter disc per corner is what turns four square native
-    // corners into one rounded card.
-    assert.match(PEEK_SHIELD_DOCUMENT, /\.mask\.tl \{[^}]*border-bottom-right-radius: 100%/);
-    assert.match(PEEK_SHIELD_DOCUMENT, /\.mask\.tr \{[^}]*border-bottom-left-radius: 100%/);
-    assert.match(PEEK_SHIELD_DOCUMENT, /\.mask\.bl \{[^}]*border-top-right-radius: 100%/);
-    assert.match(PEEK_SHIELD_DOCUMENT, /\.mask\.br \{[^}]*border-top-left-radius: 100%/);
-    assert.match(PEEK_SHIELD_DOCUMENT, /box-shadow: inset 0 0 0 1px var\(--peek-ring\)/);
-  });
-
-  it("takes its radius and colours from the renderer, not from itself", () => {
-    assert.match(PEEK_SHIELD_DOCUMENT, /root\.style\.setProperty\("--peek-radius", chrome\.radius \+ "px"\)/);
-    assert.match(PEEK_SHIELD_DOCUMENT, /root\.style\.setProperty\("--peek-frame", chrome\.frameColor\)/);
-    assert.match(PEEK_SHIELD_DOCUMENT, /root\.setAttribute\("data-theme", chrome\.dark \? "dark" : "light"\)/);
-    // Geometry is presentation state: the shield never sizes itself.
-    assert.doesNotMatch(PEEK_SHIELD_DOCUMENT, /webFrame|setZoomFactor|innerWidth =/);
-  });
-
-  it("reports pointer gestures and actions, and never touches the page", () => {
+  it("reports pointer gestures and never touches the page", () => {
     // Capture is what keeps a drag alive once the pointer leaves the card.
     assert.match(PEEK_SHIELD_DOCUMENT, /setPointerCapture\(event\.pointerId\)/);
-    assert.match(PEEK_SHIELD_DOCUMENT, /api && api\.pointer\(\{ phase: "down" \}\)/);
-    assert.match(PEEK_SHIELD_DOCUMENT, /phase: "move",/);
-    assert.match(PEEK_SHIELD_DOCUMENT, /api && api\.pointer\(\{ phase: "up", dx: delta\.dx, dy: delta\.dy \}\)/);
-    assert.match(PEEK_SHIELD_DOCUMENT, /api && api\.action\(target\.getAttribute\("data-action"\)\)/);
-    // Controls must not start a drag of the whole card.
-    assert.match(PEEK_SHIELD_DOCUMENT, /closest\("\[data-action\]"\)\) return;/);
-    assert.match(PEEK_SHIELD_DOCUMENT, /data-action="expand"/);
-    assert.match(PEEK_SHIELD_DOCUMENT, /data-action="hide"/);
-  });
-
-  it("shows agent status only while the agent holds the page", () => {
-    assert.match(PEEK_SHIELD_DOCUMENT, /meta\.hidden = !chrome\.browsing/);
+    for (const phase of ["down", "move", "up", "cancel"]) assert.ok(PEEK_SHIELD_DOCUMENT.includes(`"${phase}"`));
+    assert.doesNotMatch(PEEK_SHIELD_DOCUMENT, /webFrame|setZoomFactor|innerWidth =/);
   });
 });
 
@@ -72,6 +39,7 @@ describe("peek pointer reports", () => {
     assert.equal(peekPointerReport({ phase: "down" }, 1).phase, "down");
     assert.equal(peekPointerReport({ phase: "up" }, 1).phase, "up");
     assert.equal(peekPointerReport({ phase: "cancel" }, 1).phase, "cancel");
+    assert.equal(peekPointerReport({ phase: "hide" }, 1).phase, "hide");
     assert.equal(peekPointerReport({ phase: "move" }, 1).phase, "move");
     assert.equal(peekPointerReport({ phase: "nonsense" }, 1).phase, "move");
     assert.equal(peekPointerReport(undefined, 1).phase, "move");

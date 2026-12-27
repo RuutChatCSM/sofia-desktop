@@ -1968,6 +1968,9 @@ export function createRuntimeManager({
       port: portSelection.port,
       corsOrigins: ["*"],
       approvalMode: "auto",
+      // The person's own clicks need no second question, but a task does: it
+      // keeps to the Task permissions they chose, from the first launch on.
+      followTaskPermissions: true,
       configPath: serverConfigPath,
       workspaces: workspacePaths,
       token: tokens.clientToken,
