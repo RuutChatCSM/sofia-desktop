@@ -11,13 +11,21 @@ export type PullRequest = {
   number: number;
   state: "open" | "draft" | "merged" | "closed";
   checks: "passing" | "failing" | "running" | null;
+  title: string | null;
+  additions: number | null;
+  deletions: number | null;
+  /** Names of the checks that failed. */
+  failing: string[];
 };
 
 type Stored = Omit<PullRequest, "sessionId" | "number">;
+type View = Omit<Stored, "url">;
 
 const PULL_REQUEST_URL = /https:\/\/[\w.-]+\/[\w.-]+\/[\w.-]+\/pull\/\d+/g;
 const FRESH_MS = 60_000;
 const MAX_REFRESHED = 20;
+const VIEW_FIELDS = "state,isDraft,title,additions,deletions,statusCheckRollup";
+const FAILED = /^(FAILURE|ERROR|TIMED_OUT|ACTION_REQUIRED|STARTUP_FAILURE)$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -39,32 +47,47 @@ export function openedPullRequest(item: Record<string, unknown>): string | null 
   return typeof output === "string" ? output.match(PULL_REQUEST_URL)?.at(-1) ?? null : null;
 }
 
-/** What `gh pr view --json state,isDraft,statusCheckRollup` says, in our words. */
-export function parsePullRequestView(raw: string): Pick<Stored, "state" | "checks"> | null {
+/** What `gh pr view` says, in our words. */
+export function parsePullRequestView(raw: string): View | null {
   let view: unknown;
   try { view = JSON.parse(raw); } catch { return null; }
   if (!isRecord(view)) return null;
   const state = view.state === "MERGED" ? "merged" : view.state === "CLOSED" ? "closed" : view.isDraft === true ? "draft" : "open";
   const checks = (Array.isArray(view.statusCheckRollup) ? view.statusCheckRollup : []).filter(isRecord);
   // Actions report a conclusion once finished; plain commit statuses only a state.
-  const outcomes = checks.map((check) => String(check.conclusion || check.state || "PENDING"));
+  const outcomeOf = (check: Record<string, unknown>) => String(check.conclusion || check.state || "PENDING");
+  const outcomes = checks.map(outcomeOf);
+  const count = (value: unknown) => typeof value === "number" ? value : null;
   return {
     state,
+    title: typeof view.title === "string" && view.title.trim() ? view.title.trim() : null,
+    additions: count(view.additions),
+    deletions: count(view.deletions),
+    failing: [...new Set(checks.filter((check) => FAILED.test(outcomeOf(check))).map((check) => String(check.name || check.context || "A check")))],
     checks: outcomes.length === 0 ? null
-      : outcomes.some((outcome) => /^(FAILURE|ERROR|TIMED_OUT|ACTION_REQUIRED|STARTUP_FAILURE)$/.test(outcome)) ? "failing"
+      : outcomes.some((outcome) => FAILED.test(outcome)) ? "failing"
       : outcomes.every((outcome) => /^(SUCCESS|NEUTRAL|SKIPPED|CANCELLED|STALE)$/.test(outcome)) ? "passing" : "running",
   };
 }
 
 function viewWithGh(url: string): Promise<string | null> {
   return new Promise((resolve) => {
-    execFile("gh", ["pr", "view", url, "--json", "state,isDraft,statusCheckRollup"], { timeout: 15_000, env: { ...process.env, GH_PROMPT_DISABLED: "1" } },
+    execFile("gh", ["pr", "view", url, "--json", VIEW_FIELDS], { timeout: 15_000, env: { ...process.env, GH_PROMPT_DISABLED: "1" } },
       (error, stdout) => resolve(error ? null : stdout));
   });
 }
 
+const UNREAD: View = { state: "open", checks: null, title: null, additions: null, deletions: null, failing: [] };
+
+/** One entry per task from older versions, a list since. */
+function readStored(value: unknown): Stored[] {
+  return (Array.isArray(value) ? value : [value]).flatMap((entry) =>
+    isRecord(entry) && typeof entry.url === "string" ? [{ ...UNREAD, ...entry, url: entry.url }] : []);
+}
+
 export class TaskPullRequests {
-  private readonly found: Map<string, Stored>;
+  /** Every pull request a task opened, oldest first. */
+  private readonly found: Map<string, Stored[]>;
   private readonly readAt = new Map<string, number>();
   private refreshing: Promise<void> | null = null;
   private saving: Promise<void> = Promise.resolve();
@@ -72,13 +95,14 @@ export class TaskPullRequests {
   constructor(private readonly file: string, private readonly view: (url: string) => Promise<string | null> = viewWithGh) {
     let stored: unknown = {};
     try { stored = JSON.parse(readFileSync(file, "utf8")); } catch { /* none yet */ }
-    this.found = new Map(Object.entries(isRecord(stored) ? stored : {}).filter((entry): entry is [string, Stored] => isRecord(entry[1]) && typeof entry[1].url === "string"));
+    this.found = new Map(Object.entries(isRecord(stored) ? stored : {}).map(([sessionId, value]) => [sessionId, readStored(value)]));
   }
 
   note(sessionId: string, item: Record<string, unknown>): void {
     const url = openedPullRequest(item);
-    if (!url || this.found.get(sessionId)?.url === url) return;
-    this.found.set(sessionId, { url, state: "open", checks: null });
+    const known = this.found.get(sessionId) ?? [];
+    if (!url || known.some((entry) => entry.url === url)) return;
+    this.found.set(sessionId, [...known, { ...UNREAD, url }]);
     this.save();
   }
 
@@ -86,20 +110,22 @@ export class TaskPullRequests {
   async list(): Promise<PullRequest[]> {
     this.refreshing ??= this.refresh().finally(() => { this.refreshing = null; });
     await this.refreshing;
-    return [...this.found].map(([sessionId, stored]) => ({ sessionId, ...stored, number: Number(stored.url.split("/").at(-1)) }));
+    return [...this.found].flatMap(([sessionId, entries]) => entries.map((stored) => ({ sessionId, ...stored, number: Number(stored.url.split("/").at(-1)) })));
   }
 
   private async refresh(): Promise<void> {
     const now = Date.now();
-    // Merged is final. The newest are the ones still being worked on.
-    const due = [...this.found.entries()].filter(([, entry]) => entry.state !== "merged" && now - (this.readAt.get(entry.url) ?? 0) > FRESH_MS).slice(-MAX_REFRESHED);
+    // Merged is final, once its title is known. The newest are the ones still being worked on.
+    const due = [...this.found.values()].flat()
+      .filter((entry) => (entry.state !== "merged" || entry.title === null) && now - (this.readAt.get(entry.url) ?? 0) > FRESH_MS)
+      .slice(-MAX_REFRESHED);
     let changed = false;
-    await Promise.all(due.map(async ([sessionId, entry]) => {
+    await Promise.all(due.map(async (entry) => {
       this.readAt.set(entry.url, now);
       const raw = await this.view(entry.url);
       const next = raw ? parsePullRequestView(raw) : null;
-      if (!next || (next.state === entry.state && next.checks === entry.checks)) return;
-      this.found.set(sessionId, { url: entry.url, ...next });
+      if (!next || JSON.stringify({ ...entry, ...next }) === JSON.stringify(entry)) return;
+      Object.assign(entry, next);
       changed = true;
     }));
     if (changed) this.save();

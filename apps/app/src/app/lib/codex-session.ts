@@ -83,6 +83,11 @@ export type PullRequest = {
   number: number;
   state: "open" | "draft" | "merged" | "closed";
   checks: "passing" | "failing" | "running" | null;
+  title: string | null;
+  additions: number | null;
+  deletions: number | null;
+  /** Names of the checks that failed. */
+  failing: string[];
 };
 
 export type TaskMode = "build" | "plan" | "ask" | "goal";
