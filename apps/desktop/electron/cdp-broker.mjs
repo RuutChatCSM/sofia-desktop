@@ -65,6 +65,9 @@ function serverPort(server) {
  * @param {(params: {url?: string, background?: boolean, width?: number, height?: number}) => Promise<{targetId: string}>} [options.createTarget]
  *   Create a real built-in browser tab and return its CDP target id. Without it,
  *   Target.createTarget fails on Electron ("Not supported").
+ * @param {((target: any, state: any) => any) | null} [options.cursor] - host-drawn cursor
+ * @param {((target: any, method: string) => boolean | Promise<boolean>) | null} [options.canExecute] - may the agent act on this target now
+ * @param {((target: any) => boolean | Promise<boolean>) | null} [options.canDiscover] - may the agent see this target
  * @returns {Promise<{ baseUrl: string, port: number, close: () => Promise<void> }>}
  */
 export function createCdpBroker({ upstreamBaseUrl, port = 0, stepMs = 28, debug = false, createTarget = null, cursor = null, canExecute = null, canDiscover = null }) {

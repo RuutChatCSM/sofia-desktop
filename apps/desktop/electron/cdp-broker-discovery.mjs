@@ -24,6 +24,7 @@ export function cdpBrokerDiscoveryPath(sofiaHome) {
  * Publish the live broker endpoint. Best-effort: the harness still works from
  * `SOFIA_BROWSER_CDP_URL` when the file is missing, it just cannot self-heal a
  * stale registration.
+ * @param {{ sofiaHome?: string, url?: string, appIdentifier?: string, pid?: number, now?: number }} input
  */
 export async function writeCdpBrokerDiscovery({ sofiaHome, url, appIdentifier, pid, now = Date.now() }) {
   const file = cdpBrokerDiscoveryPath(sofiaHome);
