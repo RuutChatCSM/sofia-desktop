@@ -1,8 +1,9 @@
 const ENV_FEEDBACK_URL = String(import.meta.env.VITE_SOFIA_FEEDBACK_URL ?? "").trim();
 const ENV_APP_VERSION = String(import.meta.env.VITE_SOFIA_APP_VERSION ?? "").trim();
 
+export const DOCS_URL = "https://sofia.ruut.chat/docs";
 export const DEFAULT_FEEDBACK_URL =
-  ENV_FEEDBACK_URL || "https://sofia.ruut.chat/feedback";
+  ENV_FEEDBACK_URL || "https://github.com/RuutChatCSM/sofia-desktop/issues/new?template=feedback.yml";
 
 type FeedbackUrlOptions = {
   entrypoint: string;
@@ -82,6 +83,8 @@ function parseClientOsContext(): ClientOsContext {
 
 export function buildFeedbackUrl(options: FeedbackUrlOptions): string {
   const url = new URL(DEFAULT_FEEDBACK_URL);
+  // The GitHub form has no use for the details below; a page of our own does.
+  if (url.hostname === "github.com") return url.toString();
   const osContext = parseClientOsContext();
 
   url.searchParams.set("source", "sofia-app");

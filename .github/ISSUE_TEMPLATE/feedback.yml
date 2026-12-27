@@ -1,0 +1,13 @@
+name: Feedback
+description: Tell us what feels great and what feels rough
+title: "[Feedback]: "
+body:
+  - type: markdown
+    attributes:
+      value: This post is public. Please leave out passwords, keys and private files.
+  - type: textarea
+    id: feedback
+    attributes:
+      label: What's on your mind?
+    validations:
+      required: true
