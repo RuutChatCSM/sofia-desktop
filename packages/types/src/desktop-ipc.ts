@@ -458,6 +458,7 @@ export type DesktopCommandMap = {
   getUiControlBridgeInfo: { args: []; result: UiControlBridgeInfo | null };
   getSofiaUiMcpCommand: { args: []; result: string[] };
   getComputerUseMcpCommand: { args: []; result: string[] };
+  getComputerUseMcpEnvironment: { args: []; result: Record<string, string> };
   getSofiaUiMcpEnvironment: { args: []; result: Record<string, string> };
 
   // Computer use

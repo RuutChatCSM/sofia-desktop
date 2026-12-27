@@ -88,7 +88,7 @@ export default {
   "composer.agent_selected_default": "Agent reset to default.",
   "composer.agents_label": "Agents",
   "composer.app_kind": "App · Computer Use",
-  "composer.computer_use_permissions_missing": "Computer Use needs macOS permissions before it can control {app}.",
+  "composer.computer_use_permissions_missing": "Computer Use isn't ready to control {app} yet.",
   "composer.computer_use_permissions_setup": "Set up",
   "composer.any_file_type_supported": "Any file type is supported.",
   "composer.attach_files": "Attach files",

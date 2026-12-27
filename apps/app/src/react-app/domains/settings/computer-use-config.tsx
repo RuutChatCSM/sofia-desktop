@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircle2, CircleAlert, Loader2, RefreshCw, Settings2 } from "lucide-react";
 
 import { desktopBridge } from "@/app/lib/desktop";
+import { isWindowsPlatform } from "@/app/utils";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -110,7 +111,7 @@ export function ComputerUseConfig({
   } = useMutation({
     mutationFn: async () => {
       if (!hasDesktopBridge()) {
-        throw new Error("Computer Use is Mac only and requires the Sofia desktop app on macOS.");
+        throw new Error("Computer Use needs the Sofia desktop app.");
       }
 
       return parsePermissionResult(await desktopBridge.openComputerUsePermissionSetup());
@@ -140,14 +141,18 @@ export function ComputerUseConfig({
     void refetch();
   };
 
+  // Windows asks for no permissions; the check only proves the helper runs.
+  const needsPermissions = !isWindowsPlatform();
   const allGranted = result?.accessibility === true && result.screenRecording;
 
   return (
     <Card variant="outline" size="sm">
       <CardHeader>
-        <CardTitle>Computer Use setup (Mac only)</CardTitle>
+        <CardTitle>{needsPermissions ? "Computer Use setup" : "Computer Use setup (beta)"}</CardTitle>
         <CardDescription>
-          Computer Use only works on Mac. Connect the local MCP server and grant the macOS permissions it needs to control apps.
+          {needsPermissions
+            ? "Connect Computer Use and grant the macOS permissions it needs to control apps."
+            : "Connect Computer Use so Sofia can see and operate your apps. Some apps only respond while they are in front; Sofia asks before doing that."}
         </CardDescription>
         <CardAction>
           <Button variant="ghost" size="icon-sm" onClick={() => void verify()} disabled={isBusy}>
@@ -166,8 +171,8 @@ export function ComputerUseConfig({
 
         {/* Step 1 — MCP */}
         <SetupRow
-          title="1. Connect Computer Use MCP"
-          description="Adds the local Computer Use server to this workspace so Composer can use the computer-control tools."
+          title={needsPermissions ? "1. Connect Computer Use" : "Connect Computer Use"}
+          description="Lets Sofia use your apps in this workspace."
           complete={connected}
         >
           <Button
@@ -177,13 +182,13 @@ export function ComputerUseConfig({
           >
             {connecting ? <Loader2 className="size-4 shrink-0 animate-spin" /> : null}
             <span className="min-w-0 break-words">
-              {connected ? "Configured" : connecting ? "Connecting…" : "Connect MCP"}
+              {connected ? "Configured" : connecting ? "Connecting…" : "Connect"}
             </span>
           </Button>
         </SetupRow>
 
         {/* Step 2 — Permissions */}
-        <SetupRow
+        {needsPermissions ? <SetupRow
           title="2. Grant macOS permissions"
           description="Opens the Sofia Computer Use helper. Grant both permissions there, then click Verify below."
           complete={allGranted}
@@ -209,15 +214,15 @@ export function ComputerUseConfig({
               </span>
             </Button>
           </div>
-        </SetupRow>
+        </SetupRow> : null}
       </CardContent>
 
       <CardFooter className="border-t border-border">
         <div className="flex w-full flex-col gap-3">
           <p className="text-xs text-muted-foreground">
             {allGranted
-              ? "Permissions verified. Try a Composer prompt that uses Computer Use."
-              : "After granting permissions in the helper, click Verify."}
+              ? "Ready. Ask Sofia to do something in one of your apps."
+              : needsPermissions ? "After granting permissions in the helper, click Verify." : "Computer Use isn't responding yet. Click Verify to check again."}
           </p>
           <div className="flex w-full justify-end gap-2">
             {onRefresh ? (
@@ -233,7 +238,7 @@ export function ComputerUseConfig({
               disabled={isBusy}
             >
               {isBusy ? <Loader2 className="size-4 shrink-0 animate-spin" /> : null}
-              Verify permissions
+              {needsPermissions ? "Verify permissions" : "Verify"}
             </Button>
           </div>
         </div>

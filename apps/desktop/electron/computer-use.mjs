@@ -5,11 +5,11 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { app, desktopCapturer, shell } from "electron";
+import { computerDriverPath, computerPeekFile } from "./computer-use-adapter.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -38,7 +38,33 @@ function computerUseHelperAppPath() {
   return candidates.find((candidate) => existsSync(candidate)) ?? null;
 }
 
+const isWindows = process.platform === "win32";
+const windowsAdapter = path.join(__dirname, "computer-use-adapter.mjs");
+
+/** How to start the helper: a native app on macOS, our driver adapter on Windows. */
+function helperInvocation() {
+  if (isWindows) {
+    const driver = computerDriverPath();
+    return driver ? { command: process.execPath, args: [windowsAdapter], env: { ELECTRON_RUN_AS_NODE: "1", SOFIA_COMPUTER_DRIVER: driver } } : null;
+  }
+  const binary = resolveComputerUseExecutable();
+  return binary ? { command: binary, args: [], env: {} } : null;
+}
+
+function spawnHelper(helper, args, options) {
+  return spawn(helper.command, [...helper.args, ...args], { ...options, windowsHide: true, env: { ...process.env, ...helper.env } });
+}
+
+function getComputerUseMcpEnvironment() {
+  return (isWindows && helperInvocation()?.env) || {};
+}
+
 function getComputerUseMcpCommand() {
+  if (isWindows) {
+    const helper = helperInvocation();
+    if (!helper) throw new Error("Computer Use is missing from this Sofia build.");
+    return [helper.command, ...helper.args, "mcp"];
+  }
   // Enable Chromium's native AX bridge when the user connects Computer Use.
   // A renderer can otherwise remain invisible to macOS assistive clients.
   app.setAccessibilitySupportEnabled(true);
@@ -91,9 +117,9 @@ function resolveComputerUseExecutable() {
 
 async function checkComputerUsePermissions() {
   // Spawn binary --check → read JSON from stdout → exit. Always fresh.
-  const bin = resolveComputerUseExecutable();
+  const bin = helperInvocation();
   if (!bin) {
-    return { ok: false, accessibility: false, screenRecording: false, error: "Helper binary not found. Run pnpm dev to build it." };
+    return { ok: false, accessibility: false, screenRecording: false, error: isWindows ? "Computer Use is missing from this Sofia build." : "Helper binary not found. Run pnpm dev to build it." };
   }
   const permissions = await spawnCheckPermissions(bin);
   if (permissions.ok) app.setAccessibilitySupportEnabled(true);
@@ -103,7 +129,7 @@ async function checkComputerUsePermissions() {
 function spawnCheckPermissions(bin) {
   return new Promise((resolve) => {
     let stdout = "";
-    const child = spawn(bin, ["--check"], { stdio: ["ignore", "pipe", "ignore"], timeout: 5_000 });
+    const child = spawnHelper(bin, ["--check"], { stdio: ["ignore", "pipe", "ignore"], timeout: isWindows ? 15_000 : 5_000 });
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk) => { stdout += chunk; });
     child.on("error", () => resolve({ ok: false, accessibility: false, screenRecording: false, error: "Failed to run permission check." }));
@@ -125,12 +151,12 @@ function spawnCheckPermissions(bin) {
 async function listRunningApps() {
   // Spawn binary --list-apps → read JSON from stdout → exit. Needs no TCC
   // permissions, so this works before Computer Use setup is complete.
-  if (process.platform !== "darwin") return { ok: false, apps: [] };
-  const bin = resolveComputerUseExecutable();
+  if (process.platform !== "darwin" && !isWindows) return { ok: false, apps: [] };
+  const bin = helperInvocation();
   if (!bin) return { ok: false, apps: [] };
   return new Promise((resolve) => {
     let stdout = "";
-    const child = spawn(bin, ["--list-apps"], { stdio: ["ignore", "pipe", "ignore"], timeout: 5_000 });
+    const child = spawnHelper(bin, ["--list-apps"], { stdio: ["ignore", "pipe", "ignore"], timeout: 5_000 });
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk) => { stdout += chunk; });
     child.on("error", () => resolve({ ok: false, apps: [] }));
@@ -147,6 +173,8 @@ async function listRunningApps() {
 }
 
 async function openComputerUseSetupApp() {
+  // Windows has no permissions to grant, so there is nothing to set up.
+  if (isWindows) return;
   // Open the GUI. Use the .app bundle if available so macOS shows it as
   // a real app with its own dock icon and permission identity.
   const appPath = computerUseHelperAppPath();
@@ -166,10 +194,9 @@ async function openComputerUseSetupApp() {
 const COMPUTER_PEEK_MAX_AGE_MS = 10 * 60_000;
 
 async function readComputerUsePreview() {
-  if (process.platform !== "darwin" || typeof process.getuid !== "function") return null;
+  if (process.platform !== "darwin" && !isWindows) return null;
   try {
-    const file = path.join(os.tmpdir(), `sofia-computer-peek-${process.getuid()}.json`);
-    const raw = await readFile(file, "utf8");
+    const raw = await readFile(computerPeekFile(), "utf8");
     if (raw.length > 8_000_000) return null;
     const preview = JSON.parse(raw);
     if (!Number.isInteger(preview.pid) || preview.pid <= 0 ||
@@ -211,10 +238,10 @@ async function computerUseCaptureSource(preview) {
 }
 
 async function openComputerUsePreview(preview) {
-  const binary = resolveComputerUseExecutable();
+  const binary = helperInvocation();
   if (!preview || !binary) return false;
   return new Promise((resolve) => {
-    const child = spawn(binary, ["--activate-pid", String(preview.pid)], { stdio: "ignore", timeout: 5_000 });
+    const child = spawnHelper(binary, ["--activate-pid", String(preview.pid)], { stdio: "ignore", timeout: 5_000 });
     child.on("error", () => resolve(false));
     child.on("close", (code) => resolve(code === 0));
   });
@@ -224,6 +251,7 @@ export {
   resolveComputerUseExecutable,
   checkComputerUsePermissions,
   getComputerUseMcpCommand,
+  getComputerUseMcpEnvironment,
   listRunningApps,
   openComputerUseSetupApp,
   openComputerUsePreview,

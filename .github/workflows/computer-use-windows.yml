@@ -1,0 +1,90 @@
+name: Computer Use on Windows
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - apps/desktop/electron/computer-use*.mjs
+      - apps/desktop/scripts/prepare-computer-driver.mjs
+      - apps/desktop/scripts/computer-use-check/**
+      - .github/workflows/computer-use-windows.yml
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: computer-use-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  driver:
+    name: Build the driver
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/cache@v5
+        id: built
+        with:
+          path: apps/desktop/resources/sidecars/cua-driver*
+          key: cua-driver-x64-${{ hashFiles('apps/desktop/scripts/prepare-computer-driver.mjs') }}
+      - name: Allow long paths
+        if: steps.built.outputs.cache-hit != 'true'
+        run: git config --global core.longpaths true
+      - uses: actions/checkout@v6
+        if: steps.built.outputs.cache-hit != 'true'
+        with:
+          repository: trycua/cua
+          ref: 58fd2cf726de3cfae1cba29e0498a2fd97b2bdd1
+          path: computer-driver
+      - name: Build
+        if: steps.built.outputs.cache-hit != 'true'
+        env:
+          SOFIA_COMPUTER_DRIVER_SOURCE_DIR: ${{ github.workspace }}/computer-driver
+          TARGET: x86_64-pc-windows-msvc
+        run: node apps/desktop/scripts/prepare-computer-driver.mjs
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cua-driver
+          path: apps/desktop/resources/sidecars/cua-driver*
+          retention-days: 3
+
+  check:
+    name: Use a ${{ matrix.app }} app
+    needs: driver
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [form, web]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v7
+        with:
+          name: cua-driver
+          path: apps/desktop/resources/sidecars
+      - name: Build the practice apps
+        run: |
+          New-Item -ItemType Directory -Force bin | Out-Null
+          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          foreach ($app in "FormApp", "GuardApp") {
+            & $csc /nologo /target:winexe "/out:bin\$app.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll "apps\desktop\scripts\computer-use-check\$app.cs"
+            if ($LASTEXITCODE) { throw "$app did not compile" }
+          }
+          if ("${{ matrix.app }}" -eq "web") { npm install --prefix bin/electron --no-audit --no-fund electron@41 }
+      - name: Use the app
+        timeout-minutes: 8
+        run: |
+          node apps/desktop/electron/computer-use-adapter.mjs --check
+          node apps/desktop/electron/computer-use-adapter.mjs --list-apps
+          node apps/desktop/scripts/computer-use-check/check.mjs ${{ matrix.app }} "$pwd\bin"

@@ -33,6 +33,7 @@ import {
   resolveComputerUseExecutable,
   checkComputerUsePermissions,
   getComputerUseMcpCommand,
+  getComputerUseMcpEnvironment,
   listRunningApps,
   openComputerUseSetupApp,
   openComputerUsePreview,
@@ -1959,6 +1960,9 @@ const desktopCommandHandlers = {
   },
   "getComputerUseMcpCommand": async (event, ...args) => {
       return getComputerUseMcpCommand();
+  },
+  "getComputerUseMcpEnvironment": async (event, ...args) => {
+      return getComputerUseMcpEnvironment();
   },
   "checkComputerUsePermissions": async (event, ...args) => {
       // Spawn --check → fresh TCC read → always accurate.

@@ -10,8 +10,9 @@ const computerUseHelperAppName = "Sofia Computer Use.app";
 
 // The engine, plus the programs it starts to sandbox commands. It looks for
 // those beside its own executable, so a package without them cannot sandbox.
+// Windows also carries the computer-use driver.
 function sidecarBases(platformName) {
-  if (platformName === "win32") return ["sofia", "sofia-windows-sandbox-setup", "sofia-command-runner"];
+  if (platformName === "win32") return ["sofia", "sofia-windows-sandbox-setup", "sofia-command-runner", "cua-driver"];
   if (platformName === "linux") return ["sofia", "bwrap"];
   return ["sofia"];
 }
@@ -180,6 +181,12 @@ async function afterPack(context) {
   }
   fs.copyFileSync(versionsTargetPath, path.join(sidecarsDir, versionsAlias));
   keep.add(versionsAlias);
+
+  if (isWindows) {
+    const licenses = "cua-driver-LICENSES.txt";
+    if (!fs.existsSync(path.join(sidecarsDir, licenses))) throw new Error(`Missing license notices: ${licenses}`);
+    keep.add(licenses);
+  }
 
   for (const entry of fs.readdirSync(sidecarsDir)) {
     if (!keep.has(entry)) {
