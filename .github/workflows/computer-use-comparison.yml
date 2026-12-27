@@ -42,22 +42,31 @@ jobs:
             }
           }
           Get-ChildItem bin -Recurse -Filter *.exe | ForEach-Object { "$($_.Length) $($_.FullName)" }
-      - name: Record the tools each driver offers
+      - name: Build the practice apps
         run: |
-          $cua = (Get-ChildItem bin -Recurse -Filter cua-driver.exe | Select-Object -First 1).FullName
-          $ad = (Get-ChildItem bin -Recurse -Filter agent-desktop.exe | Select-Object -First 1).FullName
-          New-Item -ItemType Directory -Force out | Out-Null
-          & $cua --help | Out-File out/cua-help.txt
-          & $cua mcp --help | Out-File out/cua-mcp-help.txt
-          & $ad --help | Out-File out/ad-help.txt
-          & $ad skills get windows | Out-File out/ad-windows-skill.txt
-          & $ad skills get desktop | Out-File out/ad-desktop-skill.txt
-          node scripts/computer-use-comparison/discover.mjs out/cua-tools.json $cua mcp --legacy-mcp
-          node scripts/computer-use-comparison/discover.mjs out/ad-tools.json $ad mcp
-          "session: $((Get-Process -Id $PID).SessionId)"; query session
+          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          foreach ($app in "FormApp", "GuardApp") {
+            & $csc /nologo /target:winexe "/out:bin\$app.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll "scripts\computer-use-comparison\apps\$app.cs"
+            if ($LASTEXITCODE) { throw "$app did not compile" }
+          }
+          npm install --prefix bin/electron --no-audit --no-fund electron@41
+      - name: Run the same jobs through both drivers
+        timeout-minutes: 18
+        run: |
+          $env:WORK = "$pwd\work"; $env:OUT = "$pwd\out"
+          $env:CUA = (Get-ChildItem bin -Recurse -Filter cua-driver.exe | Select-Object -First 1).FullName
+          $env:AD = (Get-ChildItem bin -Recurse -Filter agent-desktop.exe | Select-Object -First 1).FullName
+          Start-Process bin\FormApp.exe -ArgumentList "`"$env:WORK\form`""
+          Start-Process bin\electron\node_modules\electron\dist\electron.exe -ArgumentList "`"$pwd\scripts\computer-use-comparison\apps\web`"", "`"$env:WORK\web`""
+          Start-Sleep 5
+          Start-Process bin\GuardApp.exe -ArgumentList "`"$env:WORK\guard`""
+          Start-Sleep 2
+          Get-ChildItem work -Recurse -File | ForEach-Object { "$($_.FullName): $(Get-Content $_ -Raw)" }
+          node scripts/computer-use-comparison/compare.mjs
+          Get-Content out/summary.md | Add-Content $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: driver-discovery
+          name: driver-comparison
           path: out
           retention-days: 7
