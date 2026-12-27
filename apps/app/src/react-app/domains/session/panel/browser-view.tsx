@@ -51,7 +51,7 @@ import { cn } from "@/lib/utils";
 import { type BrowserPanelTab, usePanelTabStore } from "./panel-tab-store";
 import { browserPresentationState } from "./browser-presentation";
 import { useSetBrowserViewport, useSetBrowserZoom } from "./use-side-panel-tabs";
-import { getElectronBrowser, hasNativeBrowserOccluder, nativeBrowserBoundsFor, sameBounds } from "./utils";
+import { createPageStandIn, getElectronBrowser, hasNativeBrowserOccluder, nativeBrowserBoundsFor, sameBounds } from "./utils";
 
 const MIN_VISIBLE_CANVAS_PX = 48;
 const nativeBoundsFor = nativeBrowserBoundsFor;
@@ -122,6 +122,7 @@ export function BrowserView({
   // The page is a native view painted over this DOM, and a native view cannot
   // be z-ordered under React. The error shell is therefore only reachable if
   // the view steps aside, which the bounds loop below enforces every frame.
+  const [stillImage, setStillImage] = React.useState<string | null>(null);
   const suppressedRef = React.useRef(false);
   suppressedRef.current = pageFailed || annotationImage !== null;
 
@@ -305,6 +306,7 @@ export function BrowserView({
     }
 
     let disposed = false;
+    const standIn = createPageStandIn(() => tab.id, setStillImage);
 
     const resetNativeView = async () => {
       await browser.hide?.();
@@ -332,13 +334,21 @@ export function BrowserView({
       const degenerate =
         !bounds || bounds.width < MIN_VISIBLE_CANVAS_PX || bounds.height < MIN_VISIBLE_CANVAS_PX;
 
-      if (degenerate || suppressedRef.current || hasNativeBrowserOccluder(canvas)) {
-        if (shownRef.current) {
-          browser.hide?.();
-          shownRef.current = false;
-          lastBoundsRef.current = null;
-        }
+      const hidePage = () => {
+        if (!shownRef.current) return;
+        browser.hide?.();
+        shownRef.current = false;
+        lastBoundsRef.current = null;
+      };
+      const occluded = hasNativeBrowserOccluder(canvas);
+      if (!occluded) standIn.uncover();
 
+      if (degenerate || suppressedRef.current) {
+        hidePage();
+        return;
+      }
+      if (occluded) {
+        if (shownRef.current) standIn.cover(hidePage);
         return;
       }
 
@@ -370,6 +380,8 @@ export function BrowserView({
 
     return () => {
       disposed = true;
+      standIn.dispose();
+      setStillImage(null);
       observer.disconnect();
       window.removeEventListener("resize", syncBounds);
       window.removeEventListener("scroll", syncBounds, true);
@@ -576,7 +588,9 @@ export function BrowserView({
         <div className="flex min-h-0 flex-1">
           <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
             {isAvailable ? (
-              <div ref={canvasRef} data-testid="browser-canvas" className={cn("h-full overflow-hidden", responsiveViewport && "bg-muted/50")} />
+              <div ref={canvasRef} data-testid="browser-canvas" className={cn("h-full overflow-hidden", responsiveViewport && "bg-muted/50")}>
+                {stillImage ? <img src={stillImage} alt="" className="size-full object-cover object-left-top" /> : null}
+              </div>
             ) : null}
             {annotationImage ? (
               <BrowserAnnotationOverlay

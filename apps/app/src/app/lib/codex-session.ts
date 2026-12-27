@@ -20,6 +20,8 @@ export type CodexSession = {
   agentPath?: string;
   agentStatus?: "working" | "completed" | "failed" | "interrupted" | "unknown";
   agentUpdatedAt?: string;
+  agentActivity?: string;
+  agentResult?: string;
   title: string;
   workspaceId: string;
   created: string;
@@ -56,6 +58,8 @@ export type CodexEvent =
   | { type: "file.patch"; sessionId: string; threadId: string; itemId: string; patch: unknown }
   | { type: "turn.changes"; sessionId: string; changes: RecordedTurnChanges }
   | { type: "turn.completed"; sessionId: string; threadId: string; outcome?: "completed" | "cancelled" | "failed" }
+  | { type: "goal.updated"; sessionId: string; goal: TaskGoal | null }
+  | ({ type: "context.updated"; sessionId: string } & ContextUse)
   | { type: "approval.requested"; sessionId: string; threadId: string; params: unknown }
   | { type: "thread.status"; sessionId: string; threadId: string; status: unknown }
   | { type: "warning"; sessionId: string; threadId: string; message: string }
@@ -63,6 +67,33 @@ export type CodexEvent =
   /** `replayed`: the server resumed from the client's last event number, so
    * no full re-list or history re-read is needed. */
   | { type: "stream.ready"; streamId: string; epoch?: string; seq?: number; replayed?: boolean };
+
+/** How Sofia works on a message; see the server's codex-task-mode. */
+export type ContextUse = { contextTokens: number; contextWindow: number | null };
+
+/** `cost` is in dollars at list price, or null when a model has no known price. */
+export type SessionUsage = ContextUse & { totalTokens: number; cost: number | null };
+
+/** One repository of a project, as git sees it now. */
+export type RepositoryState = { name: string; branch: string | null; changedFiles: number; conflicts: number; unpushed: number | null };
+
+export type PullRequest = {
+  sessionId: string;
+  url: string;
+  number: number;
+  state: "open" | "draft" | "merged" | "closed";
+  checks: "passing" | "failing" | "running" | null;
+};
+
+export type TaskMode = "build" | "plan" | "ask" | "goal";
+
+export type TaskGoal = {
+  objective: string;
+  status: "active" | "paused" | "blocked" | "usageLimited" | "budgetLimited" | "complete";
+  tokenBudget: number | null;
+  tokensUsed: number;
+  timeUsedSeconds: number;
+};
 
 /** Where a reconnecting stream left off (see CodexEventLog on the server). */
 export type CodexStreamResume = { epoch: string; since: number };
@@ -145,7 +176,17 @@ export type CodexApprovalRequest = {
   paths: string[];
   createdAt: number;
   actor: { name: string; type: string } | null;
+  /** The task that asked, when one did. */
+  sessionId?: string;
+  /** The task that started it, when a subagent asked. */
+  parentSessionId?: string;
+  command?: string;
+  reason?: string;
+  /** "Always" is offered: it covers the same request for the rest of the task. */
+  canRemember?: boolean;
 };
+
+export type ApprovalReply = "allow" | "always" | "deny";
 
 const DEFAULT_TIMEOUT_MS = 15_000;
 
@@ -214,7 +255,8 @@ export function createCodexSessionClient(options: CodexSessionClientOptions) {
     listSessions: async (listOptions?: { passive?: boolean }) => (await requestJson<CodexEngineStatus>(
       options.baseUrl,
       `${workspacePath}/codex/engine${listOptions?.passive ? "?passive=1" : ""}`,
-      { token: options.token, hostToken: options.hostToken },
+      // The first call starts the engine, which a busy computer can make slow.
+      { token: options.token, hostToken: options.hostToken, timeoutMs: 60_000 },
     )).sessions,
 
     listArchivedSessions: async () => (await requestJson<{ ok: boolean; sessions: CodexSession[] }>(
@@ -242,7 +284,7 @@ export function createCodexSessionClient(options: CodexSessionClientOptions) {
         },
       ),
 
-    prompt: (sessionId: string, text: string, selection?: { model?: string; providerId?: string }, images?: string[]) =>
+    prompt: (sessionId: string, text: string, selection?: { model?: string; providerId?: string; effort?: string; mode?: TaskMode }, images?: string[]) =>
       requestJson<{ ok: boolean; session: CodexSession }>(
         options.baseUrl,
         `${workspacePath}/codex/sessions/${encodeURIComponent(sessionId)}/prompt`,
@@ -250,7 +292,7 @@ export function createCodexSessionClient(options: CodexSessionClientOptions) {
           token: options.token,
           hostToken: options.hostToken,
           method: "POST",
-          body: { text, model: selection?.model, providerId: selection?.providerId, images },
+          body: { text, model: selection?.model, providerId: selection?.providerId, effort: selection?.effort, mode: selection?.mode, images },
           // Starting a turn can resume the thread, apply settings and snapshot
           // the workspace, each with its own 60 s engine deadline.
           timeoutMs: 180_000,
@@ -295,6 +337,64 @@ export function createCodexSessionClient(options: CodexSessionClientOptions) {
       }
     },
 
+    usage: (sessionId: string) =>
+      requestJson<{ ok: boolean; usage: SessionUsage | null }>(
+        options.baseUrl,
+        `${workspacePath}/codex/sessions/${encodeURIComponent(sessionId)}/usage`,
+        { token: options.token, hostToken: options.hostToken, timeoutMs: 30_000 },
+      ),
+
+    getGoal: (sessionId: string) =>
+      requestJson<{ ok: boolean; goal: TaskGoal | null }>(
+        options.baseUrl,
+        `${workspacePath}/codex/sessions/${encodeURIComponent(sessionId)}/goal`,
+        { token: options.token, hostToken: options.hostToken, timeoutMs: 30_000 },
+      ),
+
+    updateGoal: (sessionId: string, change: { objective?: string; status?: "active" | "paused" | "cleared" }) =>
+      requestJson<{ ok: boolean; goal: TaskGoal | null }>(
+        options.baseUrl,
+        `${workspacePath}/codex/sessions/${encodeURIComponent(sessionId)}/goal`,
+        { token: options.token, hostToken: options.hostToken, method: "POST", body: change, timeoutMs: 60_000 },
+      ),
+
+    /** Summarise earlier history to free up context. */
+    compact: (sessionId: string) =>
+      requestJson<{ ok: boolean }>(
+        options.baseUrl,
+        `${workspacePath}/codex/sessions/${encodeURIComponent(sessionId)}/compact`,
+        { token: options.token, hostToken: options.hostToken, method: "POST", body: {}, timeoutMs: 60_000 },
+      ),
+
+    /** A fresh reviewer reads the uncommitted changes and reports in the task. */
+    reviewChanges: (sessionId: string) =>
+      requestJson<{ ok: boolean }>(
+        options.baseUrl,
+        `${workspacePath}/codex/sessions/${encodeURIComponent(sessionId)}/review`,
+        { token: options.token, hostToken: options.hostToken, method: "POST", body: {}, timeoutMs: 60_000 },
+      ),
+
+    undoTurnChanges: (sessionId: string, turnId: string, redo: boolean, path?: string) =>
+      requestJson<{ ok: boolean; files: number }>(
+        options.baseUrl,
+        `${workspacePath}/codex/sessions/${encodeURIComponent(sessionId)}/changes/${encodeURIComponent(turnId)}/undo`,
+        { token: options.token, hostToken: options.hostToken, method: "POST", body: { redo, ...(path ? { path } : {}) }, timeoutMs: 60_000 },
+      ),
+
+    commitTurnChanges: (sessionId: string, turnId: string, message: string) =>
+      requestJson<{ ok: boolean; files: number; commit: string }>(
+        options.baseUrl,
+        `${workspacePath}/codex/sessions/${encodeURIComponent(sessionId)}/changes/${encodeURIComponent(turnId)}/commit`,
+        { token: options.token, hostToken: options.hostToken, method: "POST", body: { message }, timeoutMs: 130_000 },
+      ),
+
+    branch: (sessionId: string) =>
+      requestJson<{ ok: boolean; branch: string | null }>(
+        options.baseUrl,
+        `${workspacePath}/codex/sessions/${encodeURIComponent(sessionId)}/branch`,
+        { token: options.token, hostToken: options.hostToken, timeoutMs: 10_000 },
+      ),
+
     abort: (sessionId: string) =>
       requestJson<{ ok: boolean }>(
         options.baseUrl,
@@ -325,7 +425,7 @@ export function createCodexSessionClient(options: CodexSessionClientOptions) {
       ),
 
     /** Approve/deny a pending codex approval. */
-    respondApproval: (id: string, allow: boolean) =>
+    respondApproval: (id: string, reply: ApprovalReply) =>
       requestJson<{ ok: boolean; allowed: boolean }>(
         options.baseUrl,
         `/approvals/${encodeURIComponent(id)}`,
@@ -333,7 +433,7 @@ export function createCodexSessionClient(options: CodexSessionClientOptions) {
           token: options.token,
           hostToken: options.hostToken,
           method: "POST",
-          body: { reply: allow ? "allow" : "deny" },
+          body: { reply },
           timeoutMs: 30_000,
         },
       ),

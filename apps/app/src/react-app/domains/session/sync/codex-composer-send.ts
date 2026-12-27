@@ -1,3 +1,5 @@
+import type { TaskMode } from "@/app/lib/codex-session";
+import { settleModeAfterSend, taskModeFor } from "@/react-app/domains/session/task-mode";
 import type { AgentPartInput, FilePartInput, TextPartInput } from "@/app/lib/engine-types";
 import type { CodexSessionClient } from "@/app/lib/codex-session";
 import { SofiaServerError } from "@/app/lib/sofia-server";
@@ -14,7 +16,7 @@ import { codexPromptFromParts } from "./codex-prompt-parts";
 import { firstLineLocalFileParts, joinWorkspaceRelativePath, toFileUrl } from "./prompt-file-parts";
 import { recordSentAttachments } from "./sent-attachment-store";
 import { transcriptDisplayParts } from "./transcript-display-parts";
-import { isVisibleCodexUserItem, useCodexSessionStore } from "../codex-session-store";
+import { codexClientForSession, isVisibleCodexUserItem, useCodexSessionStore } from "../codex-session-store";
 
 export async function draftToParts(
   draft: ComposerDraft,
@@ -174,7 +176,7 @@ export async function draftToParts(
 type CodexPrompt = (
   sessionId: string,
   text: string,
-  selection?: { model?: string; providerId?: string },
+  selection?: { model?: string; providerId?: string; effort?: string; mode?: TaskMode },
   images?: string[],
 ) => Promise<unknown>;
 
@@ -190,6 +192,8 @@ export async function sendCodexDraft(input: {
   workspaceRoot: string;
   endpoint: ResolvedWorkspaceEndpoint | null;
   model: ModelRef | null | undefined;
+  /** Reasoning effort / thinking level from the composer; the engine applies it to this turn and the next. */
+  effort?: string | null;
   prompt: CodexPrompt;
   steer: CodexSessionClient["steer"] | null;
 }): Promise<CloudMcpSubmissionResult> {
@@ -203,9 +207,20 @@ export async function sendCodexDraft(input: {
   if (!text && draft.attachments.length === 0) {
     return { outcome: "cancelled", reason: "context_changed" };
   }
+  if (text === "/compact") {
+    // A command for the engine, not a message for the model.
+    const client = codexClientForSession(sessionId);
+    if (!client) return { outcome: "cancelled", reason: "context_changed" };
+    await client.compact(sessionId);
+    return { outcome: "accepted" };
+  }
+  const mode = taskModeFor(sessionId);
+  const effort = input.effort?.trim().toLowerCase() || undefined;
   const selection = {
     model: model?.modelID,
     providerId: model?.providerID,
+    ...(effort ? { effort } : {}),
+    mode,
   };
   const { parts, uploadedAttachmentParts } = await draftToParts(draft, input.workspaceRoot, sessionId, input.endpoint);
   // Never stringify a file part's URL into the prompt: attachment images
@@ -236,9 +251,11 @@ export async function sendCodexDraft(input: {
         return { outcome: "queued" };
       } else if (result.outcome === "no_active_turn") {
         await input.prompt(sessionId, promptText, selection, composed.images);
+        settleModeAfterSend(sessionId, mode);
       }
     } else {
       await input.prompt(sessionId, promptText, selection, composed.images);
+      settleModeAfterSend(sessionId, mode);
     }
   } catch (error) {
     // No HTTP response (timeout, dropped connection) means the server may still

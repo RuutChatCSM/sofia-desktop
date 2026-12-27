@@ -246,7 +246,7 @@ export default {
               state?.applied === true && state?.sourceUrl === BRANDFETCH_ICON_URL,
             30_000, { refresh: true });
             await ctx.navigateHash("/session");
-            await ctx.waitForText("Search sessions", { timeoutMs: 30_000 });
+            await ctx.waitForText("New task", { timeoutMs: 30_000 });
           },
           assert: async () => {
             ctx.assert(appliedState?.applied === true, `Expected brand icon applied, got ${JSON.stringify(appliedState)}`);
@@ -260,7 +260,7 @@ export default {
           },
           screenshot: {
             name: "frame-4-member-icon-applied",
-            requireText: ["Search sessions"],
+            requireText: ["New task"],
           },
         });
       },

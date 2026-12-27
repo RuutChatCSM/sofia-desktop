@@ -781,6 +781,7 @@ export default {
   "workspace_list.title": "Рабочие пространства",
   "workspace_list.share": "Поделиться...",
   "workspace_list.show_child_sessions": "Показать дочерние сеансы",
+  "workspace_list.needs_you": "Ждут вас",
   "workspace_list.show_more": "Показать еще {count}",
   "workspace_list.show_more_fallback": "Показать еще",
   "workspace_list.test_connection": "Проверить подключение",
@@ -1276,6 +1277,6 @@ export default {
   "extensions.plugin_count_other": "{count} плагинов",
   "extensions.plugins_engine_header": "Плагины (Sofia)",
   "extensions.subtitle": "Навыки, подключения и инструменты, которые может использовать ваш агент.",
-  "extensions.open_in_den": "Открыть в Den",
+  "extensions.open_in_den": "Открыть в Sofia Cloud",
   "extensions.title": "Библиотека",
 } as const;

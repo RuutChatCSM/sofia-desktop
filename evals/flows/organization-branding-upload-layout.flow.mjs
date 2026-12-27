@@ -270,7 +270,7 @@ export default {
             ctx.assert(!state.adjacentName && state.headerText === "", `Application text appeared beside the wordmark: ${JSON.stringify(state)}`);
             ctx.recordEvidence({ type: "assertion", status: "passed", assertion: "Uploaded wordmark is the only branding content in the desktop header", actual: state });
           },
-          screenshot: { name: "frame-5-wordmark-only", requireText: ["Search sessions"], rejectText: ["Example Work"] },
+          screenshot: { name: "frame-5-wordmark-only", requireText: ["New task"], rejectText: ["Example Work"] },
         });
       },
     },
@@ -310,7 +310,7 @@ export default {
             ctx.assert(states[2].fallback, `Absent wordmark did not use the name fallback: ${JSON.stringify(states[2])}`);
             ctx.recordEvidence({ type: "assertion", status: "passed", assertion: "Wide, square, and absent brand states share the same 56px left-aligned header chrome", actual: states });
           },
-          screenshot: { name: "frame-6-aligned-fallback", requireText: ["Example Work", "Search sessions"] },
+          screenshot: { name: "frame-6-aligned-fallback", requireText: ["Example Work", "New task"] },
         });
       },
     },

@@ -106,6 +106,7 @@ export function getToolActivityLabel(part: AnyToolPart): string {
   if (part.type === "dynamic-tool") {
     const sentence = getCapabilityCallSentence(part)
     if (sentence.service === "Browser") return sentence.present
+    if (part.toolName === "collaboration") return "Working with subagents"
     return `Running ${part.toolName.replace(/[_-]+/g, " ")}`
   }
   return "Working"

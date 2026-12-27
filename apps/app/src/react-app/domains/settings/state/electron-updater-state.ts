@@ -403,7 +403,7 @@ export function useElectronUpdaterState(options: UseElectronUpdaterStateOptions)
         });
         if (!isCurrentRequest()) return;
         if (!selection) {
-          throw new Error("Den returned an invalid desktop release inventory.");
+          throw new Error("The update server returned an invalid list of releases.");
         }
         if (selection.kind === "blocked") {
           setUpdateStatus({

@@ -1,3 +1,5 @@
+import { openChanges } from "@/react-app/domains/session/changes/open-changes"
+import { undoTurn } from "@/react-app/domains/session/changes/change-actions"
 import { useCodexSessionStore } from "@/react-app/domains/session/codex-session-store";
 import { CollaborationActivity } from "@/components/chat/collaboration-activity"
 import { isCollaborationActivity } from "@/lib/collaboration-activity"
@@ -67,7 +69,6 @@ import {
   selectTurnChangeSet,
   useChangeSetStore,
 } from "@/react-app/domains/session/changes/change-set-store"
-import { usePanelTabStore } from "@/react-app/domains/session/panel/panel-tab-store"
 import { MESSAGE_REFERENCE_PATTERN, parseMessageReference } from "@/react-app/domains/session/surface/composer/message-reference"
 import { messageTurnId, turnAnswerIndex } from "@/components/chat/turn-structure"
 import { deriveTurnPresentation, workEntriesForMessage } from "@/components/chat/turn-presentation"
@@ -81,9 +82,9 @@ import {
   turnWorkOutcome,
   formatTurnWorkDuration,
 } from "@/components/chat/turn-timing"
+import { useWaitingTasksStore } from "@/react-app/domains/session/codex/use-codex-approvals"
 import { useSessionActivities } from "@/react-app/domains/session/use-session-activities"
 import { ArtifactList } from "@/components/chat/artifact"
-import { TaskSuggestions } from "@/components/chat/task-suggestions"
 import {
   DescriptiveButtonContent,
   DescriptiveButtonDescription,
@@ -217,7 +218,7 @@ const ToolMessageInner = ({ part }: ToolMessageProps) => {
   }
 
   if (part.type === "dynamic-tool" && part.toolName === "context_compaction") {
-    return <div data-context-compaction="" className="flex items-center gap-2 text-sm text-muted-foreground"><ListCollapse className="size-4 shrink-0" aria-hidden="true"/><span>Context automatically compacted</span></div>
+    return <div data-context-compaction="" className="flex items-center gap-2 text-sm text-muted-foreground"><ListCollapse className="size-4 shrink-0" aria-hidden="true"/><span>Chat compacted to free up context</span></div>
   }
 
   if (part.type === "dynamic-tool" && isCollaborationActivity(part)) return <CollaborationActivity part={part} />
@@ -654,7 +655,7 @@ const AssistantMessage = React.memo(
   ({ message, isStreaming, hideReasoning }: AssistantMessageProps) => {
     return (
       <Message
-        className="mx-auto flex w-full max-w-[800px] flex-col items-start gap-2 px-2 md:px-6"
+        className="mx-auto flex w-full max-w-[720px] flex-col items-start gap-2 px-2 md:px-6"
         data-message-id={message.id}
         data-message-role={message.role}
       >
@@ -824,7 +825,7 @@ const UserMessage = React.memo(
 
     return (
       <Message
-        className="mx-auto flex w-full max-w-[800px] flex-col items-end gap-2 px-2 md:px-6"
+        className="mx-auto flex w-full max-w-[720px] flex-col items-end gap-2 px-2 md:px-6"
         data-message-id={message.id}
         data-message-role={message.role}
       >
@@ -851,7 +852,7 @@ const UserMessage = React.memo(
                 ) : null}
                 {hasText ? (
                   <MessageContent
-                    className="bg-muted text-foreground max-w-[85%] rounded-3xl px-4 py-2.5 leading-6 sm:max-w-[75%] !select-text not-prose"
+                    className="bg-muted text-foreground max-w-[85%] rounded-xl px-3 py-[7px] text-[14px] leading-[21px] sm:max-w-[75%] !select-text not-prose"
                     style={{ userSelect: "text" }}
                   >
                     {textParts.map((part, index) => (
@@ -978,7 +979,7 @@ const MessageComponent = React.memo(
 MessageComponent.displayName = "MessageComponent"
 
 const LoadingMessage = React.memo(({ label }: { label?: string }) => (
-  <Message className="mx-auto flex w-full max-w-[800px] flex-col items-start gap-2 px-2 md:px-6">
+  <Message className="mx-auto flex w-full max-w-[720px] flex-col items-start gap-2 px-2 md:px-6">
     <div className="group flex w-full flex-col gap-0">
       <div className="flex items-center gap-1.5 px-1 py-1 text-sm text-muted-foreground">
         {label ? (
@@ -1004,7 +1005,7 @@ interface ErrorMessageProps {
 function ErrorMessage({ error }: ErrorMessageProps) {
   "use memo"
   return (
-    <Message className="not-prose mx-auto flex w-full max-w-[800px] flex-col items-start gap-2 px-2 md:px-6">
+    <Message className="not-prose mx-auto flex w-full max-w-[720px] flex-col items-start gap-2 px-2 md:px-6">
       <div className="group flex w-full flex-col items-start gap-0">
         <div className="text-foreground flex min-w-0 flex-1 flex-row items-start gap-2 rounded-lg border-2 border-red-300 bg-red-300/20 px-2 py-1">
           <AlertTriangle size={16} className="mt-0.5 shrink-0 text-destructive" />
@@ -1049,7 +1050,7 @@ const RetryMessage = React.memo(({ status }: RetryMessageProps) => {
   const action = status.action
 
   return (
-    <Message className="not-prose mx-auto flex w-full max-w-[800px] flex-col items-start gap-2 px-2 md:px-6">
+    <Message className="not-prose mx-auto flex w-full max-w-[720px] flex-col items-start gap-2 px-2 md:px-6">
       <div className="group flex w-full flex-col items-start gap-0">
         <div className="text-foreground flex min-w-0 flex-1 flex-col gap-2 rounded-lg border-2 border-amber-300 bg-amber-300/20 px-3 py-2">
           <div className="flex items-start gap-2">
@@ -1199,11 +1200,11 @@ function TurnWorkBlock({
   }, [defaultOpen])
 
   return (
-    <Collapsible open={open} onOpenChange={setOpen} className="flex w-full flex-col gap-4">
-      <div className="mx-auto flex w-full max-w-[800px] px-2 md:px-6">
-        <div data-turn-work-divider="" className="flex w-full flex-col items-start border-b border-border/60 pb-2">
+    <Collapsible open={open} onOpenChange={setOpen} className="flex w-full flex-col gap-2">
+      <div className="mx-auto flex w-full max-w-[720px] px-2 md:px-6">
+        <div data-turn-work-divider="" className="flex w-full flex-col items-start">
         <CollapsibleTrigger
-          className="group -mx-1 flex cursor-pointer items-center gap-1.5 rounded-md px-1 text-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="group -mx-1 flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1 text-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
           aria-label={open ? `${label}. Hide work` : `${label}. Show work`}
           data-turn-work-header={active ? "active" : "done"}
         >
@@ -1234,9 +1235,9 @@ function TurnWorkBlock({
                   className={cn("size-3.5 shrink-0 text-foreground/70", streaming && "animate-pulse")}
                 />
               ) : null}
-              <span className={cn("truncate", streaming && "ow-text-shimmer font-medium")}>{label}</span>
+              <span className={cn("shrink-0", streaming && "ow-text-shimmer font-medium")}>{label}</span>
               {!active && summary ? (
-                <span className="truncate text-muted-foreground/70">· {summary}</span>
+                <span className="min-w-0 truncate text-muted-foreground/70">· {summary}</span>
               ) : null}
             </>
           )}
@@ -1302,7 +1303,7 @@ function WorkRow({
 }) {
   "use memo"
   return (
-    <div data-work-entry={kind} className="mx-auto w-full max-w-[800px] px-2 md:px-6">
+    <div data-work-entry={kind} className="mx-auto w-full max-w-[720px] px-2 md:px-6">
       {children}
     </div>
   )
@@ -1456,6 +1457,7 @@ function MessageGroup({
   const liveElapsedMs = useLiveElapsed(timing.startedAt, isLiveGroup)
   // The codex stream drops while reconnecting; say so instead of spinning.
   const codexConnected = useCodexSessionStore((state) => !sessionId.startsWith("codex-") || state.streaming)
+  const waitingForPerson = useWaitingTasksStore((state) => state.ids.includes(sessionId))
   const [showAllSteps, setShowAllSteps] = React.useState(false)
   // What the turn changed, as its own durable object — separate from what it did
   // (the work block) and from what Sofia is doing now (Activity). Hints only for
@@ -1543,11 +1545,15 @@ function MessageGroup({
         connected: codexConnected,
         elapsedMs: liveElapsedMs,
         commentaryText: commentaryTexts.length ? commentaryTexts[commentaryTexts.length - 1] : null,
+        waiting: waitingForPerson,
       })
     : null
   const turnDigest = !isLiveGroup ? commentaryDigest(commentaryTexts) : undefined
   const aggregatable = toolParts.filter(isAggregatableToolPart)
-  const turnImages = toolParts.flatMap((part) => toolImagesFor(part))
+  // Under the answer: only what Sofia chose to show (its `present` calls).
+  // Images it read or captured to check its own work stay on their steps,
+  // like Claude's per-run "Computer use" card, instead of posing as proof.
+  const turnImages = toolParts.filter((part) => part.type === "dynamic-tool" && part.toolName === "present").flatMap((part) => toolImagesFor(part))
   const turnSummary = !isLiveGroup && aggregatable.length ? getAggregateSummary(aggregatable, "past") : undefined
   // Shipped work header: elapsed time while working and after completion.
   const workLabel = turnWorkLabel({
@@ -1561,6 +1567,11 @@ function MessageGroup({
   // was talk: "Worked for 1m 30s" is what tells the user how long the turn took,
   // and reading it above the answer is the point.
   const hasWork = workItems.length > 0 || durationMs !== null
+
+  // Compacting on request is the whole turn: say so, rather than fold it away
+  // under "Worked for 2s".
+  const onlyPart = !isLiveGroup && proseItems.length === 0 && toolParts.length === 1 ? toolParts[0] : undefined
+  const compactionOnly = onlyPart?.type === "dynamic-tool" && onlyPart.toolName === "context_compaction" ? onlyPart : undefined
 
   // The turn on screen is the only one still making claims; a settled turn's mix
   // is history.
@@ -1610,7 +1621,7 @@ function MessageGroup({
   // the presentation was derived, so this only has to place each entry — and a
   // milestone is already one row for a whole run of tool events.
   // While the turn runs, keep the latest steps in view; history is one click away.
-  const liveWindow = windowLiveWork(workItems, isLiveGroup, showAllSteps)
+  const liveWindow = windowLiveWork(workItems, isLiveGroup, showAllSteps, (entry) => entry.kind === "collaboration")
   const renderWorkEntry = (entry: (typeof workItems)[number]) => {
     if (entry.kind === "interjection") {
       return (
@@ -1673,8 +1684,10 @@ function MessageGroup({
       {/* The scroll area keeps the same 8px rhythm the parts inside a single
           message use, so a step row is spaced identically whether or not a
           message boundary happens to fall between it and the previous row. */}
-      {hasWork && workItems.length === 0 ? (
-        <div data-turn-work-summary="" className="mx-auto flex w-full max-w-[800px] px-2 text-sm tabular-nums text-muted-foreground md:px-6">{workLabel}</div>
+      {compactionOnly ? (
+        <div className="mx-auto flex w-full max-w-[720px] px-2 md:px-6"><ToolMessageInner part={compactionOnly} /></div>
+      ) : hasWork && workItems.length === 0 ? (
+        <div data-turn-work-summary="" className="mx-auto flex w-full max-w-[720px] px-2 text-sm tabular-nums text-muted-foreground md:px-6">{workLabel}</div>
       ) : hasWork ? (
         // One vertical scroll owner: the transcript. The work block is a plain
         // collapsible row (no inner viewport), so the session scroll controller
@@ -1717,7 +1730,7 @@ function MessageGroup({
       {mcpAppParts.map((part) => (
         <Message
           key={`mcp-app-${part.toolCallId}`}
-          className="mx-auto flex w-full max-w-[800px] flex-col px-2 empty:hidden md:px-6"
+          className="mx-auto flex w-full max-w-[720px] flex-col px-2 empty:hidden md:px-6"
         >
           <McpAppFrame part={part} />
         </Message>
@@ -1731,7 +1744,7 @@ function MessageGroup({
       {/* Screenshots the turn took belong with its answer ("screenshot
           captured above"), not only as a thumbnail inside folded steps. */}
       {!isLiveGroup && proseItems.length > 0 && turnImages.length > 0 ? (
-        <div data-turn-images="" className="mx-auto w-full max-w-[800px] px-2 md:px-6">
+        <div data-turn-images="" className="mx-auto w-full max-w-[720px] px-2 md:px-6">
           <ToolImageGallery images={turnImages} sessionId={sessionId} />
         </div>
       ) : null}
@@ -1740,32 +1753,18 @@ function MessageGroup({
           touched puts a "what changed" summary inside the work it summarises, and
           it rewrites itself on every edit. It belongs to the settled turn. */}
       {changeSet && !isLiveGroup && proseItems.length > 0 && !turnContinuesLater ? (
-        <div className="mx-auto w-full max-w-[800px] px-2 md:px-6">
+        <div className="mx-auto w-full max-w-[720px] px-2 md:px-6">
           <TurnChangeSetCard
             changeSet={changeSet}
-            onReviewFile={(path) =>
-              usePanelTabStore.getState().openTab(sessionId, {
-                id: `changes:${changeSet.id}`,
-                type: "changes",
-                label: "Changes",
-                changeSetId: changeSet.id,
-                filePath: path,
-              })
-            }
+            onUndo={!readOnly && changeSet.source === "git" && changeSet.turnId ? () => void undoTurn(sessionId, changeSet.turnId) : undefined}
+            onReviewFile={(path) => openChanges(sessionId, changeSet.id, path)}
             onOpenFile={openArtifactPath}
-            onReview={(changeSetId) =>
-              usePanelTabStore.getState().openTab(sessionId, {
-                id: `changes:${changeSetId}`,
-                type: "changes",
-                label: "Changes",
-                changeSetId,
-              })
-            }
+            onReview={(changeSetId) => openChanges(sessionId, changeSetId)}
           />
         </div>
       ) : null}
       {lastTextMessage && !isStreaming && (
-        <div className="mx-auto flex w-full max-w-[800px] flex-wrap items-center gap-2 px-2 opacity-0 transition-opacity duration-150 group-hover/message-group:opacity-100 max-lg:opacity-100 pointer-coarse:opacity-100 md:px-8">
+        <div className="mx-auto flex w-full max-w-[720px] flex-wrap items-center gap-2 px-2 opacity-0 transition-opacity duration-150 group-hover/message-group:opacity-100 max-lg:opacity-100 pointer-coarse:opacity-100 md:px-8">
           <MessageActions className="flex gap-0">
             <CopyMessageButton messages={proseItems.map((item) => item.message)} />
             {lastRealItem ? (
@@ -1881,8 +1880,6 @@ export function MessageList({ messages, status, retryStatus }: MessageListProps)
 
   return (
     <div className={cn("flex flex-col gap-2 @container/message-list")}>
-      {messages.length === 0 && <TaskSuggestions className="mx-auto w-full max-w-[800px] shrink-0 px-3 pb-3 md:px-5 md:pb-5 grow" />}
-
       {items.map((item, itemIndex) => {
         const settledRow = itemIndex < items.length - SETTLED_ROW_TAIL ? SETTLED_ROW : undefined
         if (isMessageGroup(item)) {

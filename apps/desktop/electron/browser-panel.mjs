@@ -10,10 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { app, BrowserWindow, View, WebContentsView, clipboard, dialog, nativeTheme, session, shell } from "electron";
 
 import {
-  PEEK_SHIELD_ACTION_CHANNEL,
   PEEK_SHIELD_POINTER_CHANNEL,
-  PEEK_SHIELD_READY_CHANNEL,
-  PEEK_SHIELD_CHROME_CHANNEL,
   peekPointerReport,
   peekShieldUrl,
 } from "./browser-peek-shield.mjs";
@@ -819,7 +816,17 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, age
         else if (win.isVisible()) win.hide();
       },
       getBounds: () => ({ ...local }),
-      setBounds: (next) => { local = { ...next }; place(); },
+      setBounds: (next, options) => {
+        local = { ...next };
+        if (win.isDestroyed()) return;
+        const at = origin();
+        // macOS animates the frame natively: a corner snap or size change
+        // glides instead of jumping.
+        win.setBounds(
+          { x: at.x + local.x, y: at.y + local.y, width: local.width, height: local.height },
+          options?.animate === true && process.platform === "darwin",
+        );
+      },
       reposition: place,
       close: () => { if (!win.isDestroyed()) win.destroy(); },
     };
@@ -833,7 +840,9 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, age
       Boolean(getBrowserTab()) &&
       browserTabs.size > 0;
     if (!shouldShow) {
-      sessionDock?.hide();
+      // Leaving full screen is final; a page hidden under a menu or dialog
+      // is usually back within a frame, so that hide is debounced.
+      sessionDock?.hide({ immediate: browserPresentation !== "expanded" || !getBrowserTab() });
       return;
     }
     ensureSessionDock().show();
@@ -1392,8 +1401,9 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, age
         // container, so white page content cannot paint square panel corners.
         const zoom = mainWindowZoomFactor();
         const desktop = (window()?.getContentBounds().width ?? 0) / zoom >= 1024;
-        const rounded = desktop && browserPresentation !== "peek" && tab.state.viewport.mode === "panel";
-        const radius = rounded ? Math.round(13 * zoom) : 0;
+        const rounded = desktop && tab.state.viewport.mode === "panel";
+        // In a peek the page sits inside the card's own frame.
+        const radius = browserPresentation === "peek" ? Math.round(7 * zoom) : rounded ? Math.round(13 * zoom) : 0;
         // Re-applying an unchanged radius or bounds makes macOS rebuild the
         // view's compositor layers, which flashes the whole window. Only touch
         // the native views when something actually changed.
@@ -1512,10 +1522,6 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, age
    * and is forwarded as a fact — presentation policy decides what it means.
    */
   let peekShieldView = null;
-  let peekShieldReady = false;
-  // Last chrome descriptor the renderer published for the card. Replayed on
-  // every shield (re)load, because the shield is disposable and the card is not.
-  let peekShieldChrome = null;
 
   function ensurePeekShieldView() {
     if (peekShieldView && !peekShieldView.webContents.isDestroyed()) return peekShieldView;
@@ -1533,38 +1539,15 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, age
     view.webContents.once("destroyed", () => {
       if (peekShieldView === view) {
         peekShieldView = null;
-        peekShieldReady = false;
       }
     });
-    peekShieldReady = false;
     void view.webContents.loadURL(peekShieldUrl());
     peekShieldView = view;
     return view;
   }
 
-  function sendPeekShieldChrome() {
-    const view = peekShieldView;
-    if (!view || !peekShieldReady || view.webContents.isDestroyed()) return;
-    view.webContents.send(PEEK_SHIELD_CHROME_CHANNEL, peekShieldChrome ?? {});
-  }
-
-  /**
-   * The card's hover chrome is drawn by the shield, so its content has to come
-   * from the renderer that owns the tab state.
-   */
-  function setPeekShieldChrome(chrome) {
-    peekShieldChrome = chrome && typeof chrome === "object" ? chrome : null;
-    sendPeekShieldChrome();
-    return true;
-  }
-
   function handlePeekShieldPointer(payload) {
     sendToRenderer("sofia:browser:peek-pointer", peekPointerReport(payload, mainWindowZoomFactor()));
-  }
-
-  function handlePeekShieldAction(action) {
-    if (action === "hide") sendToRenderer("sofia:browser:peek-hidden");
-    else if (action === "expand") sendToRenderer("sofia:browser:peek-activated", { intent: "expand" });
   }
 
   /** Track the Peek page slot with the page itself, so the shield always covers it. */
@@ -1602,7 +1585,6 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, age
   function destroyPeekShield() {
     const view = peekShieldView;
     peekShieldView = null;
-    peekShieldReady = false;
     if (!view) return;
     detachBrowserView(view);
     try { view.webContents.close(); } catch { /* already destroyed */ }
@@ -1750,7 +1732,7 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, age
     browserViewVisible = false;
     lastBrowserBounds = null;
     browserPresentation = "docked";
-    sessionDock?.hide();
+    sessionDock?.hide({ immediate: true });
     activeScopeId = next;
     restoreBrowserScope(next);
     const scoped = browserTabOrder.filter((id) => browserTabs.get(id)?.scopeId === next);
@@ -1882,7 +1864,7 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, age
     cursorOverlay.hideWindow();
     hideMenuOverlay();
     detachPeekShield();
-    sessionDock?.hide();
+    sessionDock?.hide({ immediate: browserPresentation !== "expanded" });
     browserViewVisible = false;
     // Hiding the panel is not a viewport change: emulation and tab state stay.
     if (!window()) return;
@@ -2061,7 +2043,6 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, age
     ipcMain.handle("sofia:browser:listTabs", () => listBrowserTabs());
     ipcMain.handle("sofia:browser:setViewport", (_event, tabId, viewport) => setBrowserTabViewport(tabId, viewport));
     ipcMain.handle("sofia:browser:setPresentation", (_event, mode) => setBrowserPresentation(mode));
-    ipcMain.handle("sofia:browser:peekChrome", (_event, chrome) => setPeekShieldChrome(chrome));
     ipcMain.handle("sofia:browser:sessionDockTarget", (event, next) => {
       if (event.sender !== window()?.webContents) return false;
       sessionDockTarget = next && typeof next === "object" ? next : null;
@@ -2079,18 +2060,9 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, age
     ]) {
       ipcMain.on(channel, (event, payload) => sessionDock?.handleAction(channel, payload, event.sender));
     }
-    ipcMain.on(PEEK_SHIELD_READY_CHANNEL, (event) => {
-      if (event.sender !== peekShieldView?.webContents) return;
-      peekShieldReady = true;
-      sendPeekShieldChrome();
-    });
     ipcMain.on(PEEK_SHIELD_POINTER_CHANNEL, (event, payload) => {
       if (event.sender !== peekShieldView?.webContents) return;
       handlePeekShieldPointer(payload);
-    });
-    ipcMain.on(PEEK_SHIELD_ACTION_CHANNEL, (event, action) => {
-      if (event.sender !== peekShieldView?.webContents) return;
-      handlePeekShieldAction(action);
     });
     ipcMain.handle("sofia:browser:setZoom", (_event, tabId, zoom) => setBrowserTabZoom(tabId, zoom));
   ipcMain.handle("sofia:browser:pan", (_event, tabId, pan) => setBrowserTabPan(tabId, pan));
@@ -2168,6 +2140,8 @@ export function createBrowserPanel({ getWindow, remoteDebugPort, onDeepLink, age
       tearingDown = false;
     },
     isMainWindowAllowedNavigation,
+    /** The session dock is the app itself; it gets the main window's renderer permissions (microphone for dictation). */
+    isSessionDockContents: (contents) => Boolean(sessionDock?.isSender(contents)),
     registerIpc,
     routeBlockedMainWindowNavigation,
     createTargetForAgent,

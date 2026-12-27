@@ -11,7 +11,6 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { SidebarMenuButton } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
 import { t } from "@/i18n";
 import {
@@ -54,11 +53,11 @@ function formatTimeAgo(timestamp: number): string {
 }
 
 /**
- * Notification bell with unread badge + popover panel. Mounted as a labelled
- * row in the main sidebar and as an icon in the settings header; hidden via
+ * Notification bell with unread badge + popover panel. Mounted as a small
+ * icon at the top of the main sidebar and as an icon in the settings header; hidden via
  * the `notifications` shell flag. Closing the panel marks everything read.
  */
-export function NotificationBell({ variant = "icon" }: { variant?: "icon" | "sidebar-row" }) {
+export function NotificationBell({ variant = "icon" }: { variant?: "icon" | "sidebar" }) {
   const { config } = useShellConfig();
   const [open, setOpen] = useState(false);
   const notifications = useNotificationStore((state) => state.notifications);
@@ -138,21 +137,17 @@ export function NotificationBell({ variant = "icon" }: { variant?: "icon" | "sid
     <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger
         render={
-          variant === "sidebar-row" ? (
-            <SidebarMenuButton
-              type="button"
-              className="text-sidebar-foreground/70"
-              tooltip={label}
+          variant === "sidebar" ? (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className="relative rounded-lg text-sidebar-foreground/60 transition-colors hover:text-sidebar-foreground"
+              title={label}
               aria-label={label}
             >
-              <Bell className="size-4" />
-              <span className="flex-1 truncate">{t("notifications.title")}</span>
-              {unreadCount > 0 ? (
-                <span className="ml-auto flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-4 text-primary-foreground">
-                  {unreadCount > 9 ? "9+" : unreadCount}
-                </span>
-              ) : null}
-            </SidebarMenuButton>
+              <Bell size={14} />
+              {unreadCount > 0 ? <span className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-studio-attention" /> : null}
+            </Button>
           ) : (
             <Button
               variant="ghost"
@@ -172,8 +167,8 @@ export function NotificationBell({ variant = "icon" }: { variant?: "icon" | "sid
         }
       />
       <PopoverContent
-        align={variant === "sidebar-row" ? "start" : "end"}
-        side={variant === "sidebar-row" ? "right" : "bottom"}
+        align={variant === "sidebar" ? "start" : "end"}
+        side="bottom"
         sideOffset={8}
         className="w-96 gap-0 p-0"
       >

@@ -1,3 +1,4 @@
+import { DELEGATION_POLICY } from "../../apps/server/src/delegation";
 import { expect } from "vitest";
 import { test } from "@sofia/testkit";
 import { mergeCanonicalItemOrder } from "../../apps/app/src/react-app/domains/session/sync/canonical-item-order";
@@ -18,11 +19,10 @@ test("canonical recovery inserts missing history without moving anchored live wo
 });
 
 test("delegation guidance gives independent task examples without requiring unnecessary agents", () => {
-  const prompt = buildSofiaDeveloperInstructions({ workspaceId: "test", cwd: "/tmp" });
-  expect(prompt).toContain("callable subagent tools");
-  expect(prompt).toContain("frontend and server investigation");
-  expect(prompt).toContain("Keep simple edits");
-  expect(prompt).toContain("successful tool result");
+  expect(DELEGATION_POLICY).toContain("the user does not have to ask");
+  expect(DELEGATION_POLICY).toContain("competing explanations for a hard bug");
+  expect(DELEGATION_POLICY).toContain("Do it yourself: short questions, small edits");
+  expect(buildSofiaDeveloperInstructions({ workspaceId: "test", cwd: "/tmp" })).toContain("successful tool result");
 });
 
 test("actual completion hydration and reload keep the request before its final answer", async () => {

@@ -427,6 +427,10 @@ export class ManagedCodexEngine {
     approvalPolicy?: string;
     sandboxPolicy?: { type: string; networkAccess?: boolean };
     approvalsReviewer?: "user" | "auto_review";
+    /** Reasoning effort override (`low`, `high`, `xhigh`, …) for this and later turns. */
+    effort?: string;
+    /** Plan/default preset; takes precedence over model and effort. */
+    collaborationMode?: { mode: string; settings: Record<string, unknown> };
   }): Promise<string | null> {
     // The fork's UserInput is a serde-tagged enum: every entry needs a `type`.
     const input = params.input.map((entry) =>
@@ -454,6 +458,32 @@ export class ManagedCodexEngine {
     const result = await this.request("turn/steer", { threadId: params.threadId, expectedTurnId: params.expectedTurnId, input });
     const payload = result as { turnId?: string; turn?: { id?: string } };
     return payload.turnId ?? payload.turn?.id ?? null;
+  }
+
+  /** Set or change the objective a thread keeps working towards (thread/goal/set). */
+  async setGoal(params: { threadId: string; objective?: string; status?: string }): Promise<unknown> {
+    const result = await this.request("thread/goal/set", params);
+    return (result as { goal?: unknown } | null)?.goal ?? null;
+  }
+
+  async getGoal(threadId: string): Promise<unknown> {
+    const result = await this.request("thread/goal/get", { threadId });
+    return (result as { goal?: unknown } | null)?.goal ?? null;
+  }
+
+  async clearGoal(threadId: string): Promise<void> {
+    await this.request("thread/goal/clear", { threadId });
+  }
+
+  /** Summarise earlier history to free context (thread/compact/start). */
+  async compactThread(threadId: string): Promise<void> {
+    await this.request("thread/compact/start", { threadId });
+  }
+
+  /** Review the uncommitted changes with a fresh reviewer (review/start). */
+  async reviewUncommitted(threadId: string): Promise<string | null> {
+    const result = await this.request("review/start", { threadId, target: { type: "uncommittedChanges" }, delivery: "inline" }) as { turn?: { id?: unknown } } | null;
+    return typeof result?.turn?.id === "string" ? result.turn.id : null;
   }
 
   /** Interrupt the active turn (turn/interrupt). */
@@ -523,6 +553,9 @@ export class ManagedCodexEngine {
     limit?: number;
     sourceKinds?: string[];
     archived?: boolean;
+    /** Read the engine's index alone. Without it every page re-reads all saved
+     * history on disk, which takes seconds once there is a lot of it. */
+    useStateDbOnly?: boolean;
   }): Promise<Array<Record<string, unknown>>> {
     const threads: Array<Record<string, unknown>> = [];
     const cursors = new Set<string>();
@@ -534,6 +567,7 @@ export class ManagedCodexEngine {
         ...(params?.limit ? { limit: params.limit } : {}),
         ...(params?.sourceKinds ? { sourceKinds: params.sourceKinds } : {}),
         ...(params?.archived !== undefined ? { archived: params.archived } : {}),
+        ...(params?.useStateDbOnly ? { useStateDbOnly: true } : {}),
         ...(cursor ? { cursor } : {}),
       });
       const payload = result as { data?: Array<Record<string, unknown>>; nextCursor?: string | null };

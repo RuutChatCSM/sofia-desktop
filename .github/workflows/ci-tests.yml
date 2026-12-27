@@ -36,82 +36,39 @@ jobs:
         with:
           version: 11.4.0
 
-      - name: Install Sofia CLI
+      # The pr eval lane includes shared-skill-directories.test.ts, which
+      # spawns apps/desktop/resources/sidecars/sofia directly. RuutChatCSM/sofia
+      # rust-v0.1.7 publishes a macOS arm64 engine only; Linux has no engine
+      # artifact yet, so that spec skips there with an explicit reason.
+      - name: Install Sofia engine sidecar
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
         shell: bash
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-          SOFIA_ENGINE_GITHUB_REPO: ${{ vars.SOFIA_ENGINE_GITHUB_REPO || 'anomalyco/engine' }}
+          SOFIA_ENGINE_RELEASE_TAG: rust-v0.1.7
+          SOFIA_ENGINE_ASSET: sofia-aarch64-apple-darwin.tar.gz
         run: |
           set -euo pipefail
 
-          repo="${SOFIA_ENGINE_GITHUB_REPO:-anomalyco/engine}"
-          version="$(node -e "const fs=require('fs'); const parsed=JSON.parse(fs.readFileSync('constants.json','utf8')); process.stdout.write(String(parsed.engineVersion||'').trim().replace(/^v/,''));")"
-          version="$(echo "$version" | tr -d '\r\n' | sed 's/^v//')"
-
-          if [ -z "$version" ]; then
-            echo "Unable to resolve Sofia version from constants.json." >&2
-            exit 1
-          fi
-
-          arch="$(uname -m)"
-          case "${RUNNER_OS}" in
-            Linux)
-              if [ "$arch" = "aarch64" ] || [ "$arch" = "arm64" ]; then
-                engine_asset="engine-linux-arm64.tar.gz"
-              else
-                engine_asset="engine-linux-x64-baseline.tar.gz"
-              fi
-              ;;
-            macOS)
-              if [ "$arch" = "arm64" ]; then
-                engine_asset="engine-darwin-arm64.zip"
-              else
-                engine_asset="engine-darwin-x64-baseline.zip"
-              fi
-              ;;
-            *)
-              echo "Unsupported OS: ${RUNNER_OS}" >&2
-              exit 1
-              ;;
-          esac
-
-          url="https://github.com/${repo}/releases/download/v${version}/${engine_asset}"
-          tmp_dir="$RUNNER_TEMP/engine"
+          url="https://github.com/RuutChatCSM/sofia/releases/download/${SOFIA_ENGINE_RELEASE_TAG}/${SOFIA_ENGINE_ASSET}"
+          tmp_dir="$RUNNER_TEMP/sofia-engine"
           extract_dir="$tmp_dir/extracted"
           rm -rf "$tmp_dir"
           mkdir -p "$extract_dir"
 
-          curl_headers=()
-          if [ -n "${GITHUB_TOKEN:-}" ]; then
-            curl_headers+=( -H "Authorization: Bearer ${GITHUB_TOKEN}" )
-          fi
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 -o "$tmp_dir/$SOFIA_ENGINE_ASSET" "$url"
+          tar -xzf "$tmp_dir/$SOFIA_ENGINE_ASSET" -C "$extract_dir"
 
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 "${curl_headers[@]}" -o "$tmp_dir/$engine_asset" "$url"
-
-          if [[ "$engine_asset" == *.tar.gz ]]; then
-            tar -xzf "$tmp_dir/$engine_asset" -C "$extract_dir"
-          else
-            unzip -q "$tmp_dir/$engine_asset" -d "$extract_dir"
-          fi
-
-          if [ -f "$extract_dir/engine" ]; then
-            bin_path="$extract_dir/engine"
-          elif [ -f "$extract_dir/engine.exe" ]; then
-            bin_path="$extract_dir/engine.exe"
-          else
-            echo "Sofia binary not found in archive" >&2
-            ls -la "$extract_dir"
+          bin_path="$(find "$extract_dir" -type f \( -name sofia -o -name 'sofia-*' \) | head -n 1 || true)"
+          if [ -z "$bin_path" ] || [ ! -f "$bin_path" ]; then
+            echo "Sofia engine binary not found in $SOFIA_ENGINE_ASSET" >&2
+            ls -la "$extract_dir" >&2
             exit 1
           fi
 
-          install_dir="$HOME/.sofia/bin"
+          install_dir="apps/desktop/resources/sidecars"
           mkdir -p "$install_dir"
-          cp "$bin_path" "$install_dir/engine"
-          chmod 755 "$install_dir/engine"
-          echo "$install_dir" >> "$GITHUB_PATH"
-
-      - name: Verify Sofia
-        run: engine --version
+          install -m 0755 "$bin_path" "$install_dir/sofia"
+          "$install_dir/sofia" --version
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2

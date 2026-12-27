@@ -456,7 +456,7 @@ export default {
           },
           screenshot: {
             name: "frame-6-member-desktop-den-branding",
-            requireText: ["Search sessions"],
+            requireText: ["New task"],
           },
         });
       },
@@ -540,7 +540,7 @@ export default {
           },
           screenshot: {
             name: "frame-8-default-branding-restored",
-            requireText: ["Search sessions"],
+            requireText: ["New task"],
           },
         });
       },

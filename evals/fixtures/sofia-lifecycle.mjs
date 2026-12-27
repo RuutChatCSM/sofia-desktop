@@ -58,6 +58,9 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       break;
     }
     case "config/mcpServer/reload": break;
+    // Every engine start pushes the workspace's extra skill roots (an empty
+    // list when there are none) before any thread is touched.
+    case "skills/extraRoots/set": break;
     default: return fail(`unexpected method ${method}`);
   }
   send({ id, result });

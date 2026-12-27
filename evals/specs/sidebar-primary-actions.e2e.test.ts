@@ -6,7 +6,7 @@ import { needs, test } from "@sofia/testkit";
 
 const e2eTestsEnabled = process.env.SOFIA_EVAL_E2E_TESTS === "1";
 const title = e2eTestsEnabled
-  ? "the sidebar offers New task and Notifications as primary actions, and the bell is not duplicated in the session header"
+  ? "the sidebar offers New task, search and notifications, and the bell is not duplicated in the session header"
   : "sidebar primary actions skipped — needs: set SOFIA_EVAL_E2E_TESTS=1";
 
 /** Labels of the top-level rows, which all live in the sidebar header block. */
@@ -68,11 +68,11 @@ test.skipIf(!e2eTestsEnabled)(title, async ({ evidence }) => {
   });
 
   const rows = labels(await evalIn(app, primaryActionLabels));
-  for (const expected of ["New task", "Library", "Notifications"]) {
+  for (const expected of ["New task", "Library"]) {
     expect(rows.some((row) => row.includes(expected)), `sidebar header rows: ${JSON.stringify(rows)}`).toBe(true);
   }
   evidence.recordAssertionEvidence(
-    "New task and Notifications are top-level sidebar rows alongside search and Library",
+    "New task and Library are top-level sidebar rows",
     `The sidebar header renders these rows: ${JSON.stringify(rows)}.`,
     true,
   );
@@ -89,7 +89,7 @@ test.skipIf(!e2eTestsEnabled)(title, async ({ evidence }) => {
   {
     const shot = await screenshot(app);
     const seen = await validate(shot, [
-      "The sidebar lists New task, Search sessions, Library and Notifications as rows above the workspaces section",
+      "The sidebar lists New task and Library as rows above the workspaces section, with search and notification icons at its top",
       "No notification bell icon is visible in the header bar above the conversation area",
       "No error dialog or crash message is visible",
     ]);
@@ -119,10 +119,10 @@ test.skipIf(!e2eTestsEnabled)(title, async ({ evidence }) => {
   await waitFor(app, `document.body.innerText.includes("No notifications yet")
     || Boolean(document.querySelector('[role="dialog"], [data-popup-open]'))`, {
     timeoutMs: 30_000,
-    label: "notification panel opened from the sidebar row",
+    label: "notification panel opened from the sidebar",
   });
   evidence.recordAssertionEvidence(
-    "The sidebar Notifications row opens the notification panel",
+    "The sidebar notification bell opens the notification panel",
     "Clicking the sidebar notifications control revealed the notification panel.",
     true,
   );

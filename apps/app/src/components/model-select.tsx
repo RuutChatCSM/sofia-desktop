@@ -333,16 +333,16 @@ export function ModelSelect({
               disabled={disabled}
               aria-label="Change model"
               aria-keyshortcuts="Meta+Alt+/"
-              className="flex h-9 max-h-9 items-center gap-1.5 rounded-md px-2.5 text-sm text-gray-10 transition-colors hover:bg-gray-3 hover:text-gray-12 disabled:pointer-events-none disabled:opacity-60"
+              className="flex h-7 max-h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-[13px] text-gray-10 transition-colors hover:bg-gray-3 hover:text-gray-12 disabled:pointer-events-none disabled:opacity-60"
             />
           }
         >
-          <span className="max-w-48 truncate">
+          <span className="max-w-48 min-w-0 truncate">
             {hideValue || (!denAuth.isSignedIn && isCloudManagedProviderKey(value.providerID))
               ? "Select model"
               : (selectedOption?.title ?? value.modelID ?? "Select model")}
           </span>
-          <ChevronDown className="h-3 w-3" />
+          <ChevronDown className="size-3 shrink-0 @max-[30rem]/composer:hidden" />
         </TooltipTrigger>
         <TooltipContent>
           Change model
@@ -353,7 +353,7 @@ export function ModelSelect({
         align="start"
         initialFocus={false}
       >
-        <div className="flex h-full w-72 min-w-72 flex-col overflow-hidden rounded-3xl bg-popover shadow-lg ring-1 ring-foreground/5 dark:ring-foreground/10">
+        <div className="flex h-full w-72 min-w-72 flex-col overflow-hidden rounded-xl border border-popover-border bg-popover shadow-(--studio-pop-shadow)">
         <Command items={groups} value={search} onValueChange={setSearch}>
           <CommandHeader>
             <CommandInput
@@ -459,7 +459,7 @@ export function ModelSelect({
         {thinkingFor ? (
           <div
             data-slot="model-thinking-submenu"
-            className="flex h-full w-44 min-w-44 flex-col overflow-hidden rounded-3xl bg-popover shadow-lg ring-1 ring-foreground/5 dark:ring-foreground/10"
+            className="flex h-full w-44 min-w-44 flex-col overflow-hidden rounded-xl border border-popover-border bg-popover shadow-(--studio-pop-shadow)"
           >
             <div className="border-b border-border px-3 py-2">
               <span className="block truncate text-sm font-medium">{thinkingFor.title}</span>

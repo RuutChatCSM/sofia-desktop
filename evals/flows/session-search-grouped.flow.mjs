@@ -29,15 +29,15 @@ export default {
       name: "Search is discoverable in the sidebar",
       run: async (ctx) => {
         await ctx.prove("Sidebar exposes a Search sessions entry", {
-          claim: "The sidebar shows a 'Search sessions' button with its keyboard shortcut, so cross-message search is one click away.",
+          claim: "A search button sits at the top of the sidebar, so cross-message search is one click away.",
           voiceover:
-            "This is Sofia. Every workspace and conversation lives in the sidebar on the left. At the very top there is a new entry: Search sessions. Cross-message search used to be hidden behind a keyboard shortcut — now it is one click away, and the shortcut hint is printed right on the button.",
+            "This is Sofia. Every workspace and conversation lives in the sidebar on the left. At the very top there is a search button. Cross-message search is one click away, and hovering the button shows its keyboard shortcut.",
           assert: async () => {
-            await ctx.expectText("Search sessions");
+            await ctx.waitFor(`Boolean(document.querySelector('[data-sidebar="sidebar"] [aria-label="Search sessions"]'))`, { label: "sidebar search button" });
           },
           screenshot: {
             name: "sidebar-search-entry",
-            requireText: ["Search sessions"],
+            requireText: ["New task"],
           },
         });
       },
@@ -62,7 +62,7 @@ export default {
                 label: "stale search dialog to close",
               });
             }
-            await ctx.clickText("Search sessions");
+            await ctx.eval(`document.querySelector('[data-sidebar="sidebar"] [aria-label="Search sessions"]')?.click()`);
             await ctx.waitFor(`Boolean(document.querySelector(${JSON.stringify(SEARCH_INPUT)}))`, {
               label: "session search dialog input",
             });

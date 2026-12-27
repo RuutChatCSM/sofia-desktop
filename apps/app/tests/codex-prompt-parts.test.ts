@@ -11,6 +11,15 @@ function filePart(part: Partial<FilePartInput> & Pick<FilePartInput, "url">): Fi
 }
 
 describe("codexPromptFromParts", () => {
+  test("a path the person typed is not repeated as a reference", () => {
+    const parts = [
+      { type: "text" as const, text: "touch /tmp/a.txt" },
+      filePart({ url: "file:///tmp/a.txt" }),
+      filePart({ url: "file:///tmp/b.txt" }),
+    ];
+    expect(codexPromptFromParts(parts).text).toBe('touch /tmp/a.txt[File: "/tmp/b.txt"]');
+  });
+
   test("keeps text parts in the prompt and never inlines an image data URL", () => {
     const parts: Array<TextPartInput | FilePartInput | AgentPartInput> = [
       { type: "text", text: "what is in this shot?" },

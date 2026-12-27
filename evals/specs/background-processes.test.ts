@@ -4,7 +4,7 @@ import path from "node:path";
 import { expect } from "vitest";
 import { test } from "@sofia/testkit";
 
-import { CodexSessionManager, shouldNotifyBackgroundProcessFailure, type BackgroundProcess, type BackgroundProcessStatus, type CodexEvent } from "../../apps/server/src/codex-sessions.ts";
+import { CodexSessionManager, isFailedBackgroundProcess, type BackgroundProcess, type BackgroundProcessStatus, type CodexEvent } from "../../apps/server/src/codex-sessions.ts";
 import { CodexAttentionHub, type CodexAttentionEvent } from "../../apps/server/src/codex-attention.ts";
 import {
   backgroundProcessFailureTitle,
@@ -257,25 +257,55 @@ test("unified exec startup translates to a background process item, not an ordin
   expect(shell).toMatchObject({ toolName: "bash", state: "output-available" });
 });
 
-test("Sofia only pings the user when a background resource outlives its turn and dies", () => {
+test("Sofia only pings the user when a background resource outlives its turn and dies", async () => {
+  // Attention is decided by the server, not by a command's exit code: a
+  // process that dies inside the turn that started it is a result the agent
+  // already saw, so it never raises "Needs you"...
+  const attentionFor = async (failure: "in-turn" | "after-turn") => {
+    const manager = new CodexSessionManager(
+      {
+        bin: fixtureEngine,
+        interpreter: process.execPath,
+        cwd: process.cwd(),
+        env: {
+          SOFIA_FIXTURE_BACKGROUND_TERMINAL: "1",
+          SOFIA_FIXTURE_BACKGROUND_TERMINAL_FAIL: failure,
+          SOFIA_FIXTURE_COMPLETE_BEFORE_START_REPLY: "1",
+        },
+      },
+      "ws",
+    );
+    const failures: CodexEvent[] = [];
+    const exits: CodexEvent[] = [];
+    const off = manager.on((event) => {
+      if (event.type === "backgroundProcess.failed") failures.push(event);
+      if (event.type === "item.completed" && event.itemType === "commandExecution") exits.push(event);
+    });
+    try {
+      const session = await manager.createSession({ title: "Dev server", workspaceId: "ws" });
+      await manager.prompt(session.id, "start the dev server");
+      await waitFor(() => exits.length >= 1);
+      // Give a (wrong) attention event the same chance to arrive.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return failures;
+    } finally {
+      off();
+      await manager.close();
+    }
+  };
+  expect(await attentionFor("in-turn")).toHaveLength(0);
+  // ...while a resource that outlived its turn and then died pages once.
+  expect(await attentionFor("after-turn")).toHaveLength(1);
+
+  // What counts as "died": an explicit failure or a non-zero exit, never a
+  // clean exit or a process that is still running.
   const base = { itemId: "call-bg-1", processId: "1234", command: "pnpm dev" };
-  const notify = (process: typeof base & { status: BackgroundProcessStatus; exitCode?: number }, turnRunning: boolean) =>
-    shouldNotifyBackgroundProcessFailure({ process, turnRunning });
-
-  // A finite command's exit code is a result, not an attention state: `grep`
-  // returning 1 mid-turn must not raise "Needs you"...
-  expect(notify({ ...base, status: "completed", exitCode: 1 }, true)).toBe(false);
-  // ...while a process that actually dies still pages, whenever that happens.
-  expect(notify({ ...base, status: "failed" }, true)).toBe(true);
-  expect(notify({ ...base, status: "declined" }, true)).toBe(true);
-
-  // A resource that outlives its turn pages for a non-zero exit too, because
-  // nobody else is left to act on it.
-  expect(notify({ ...base, status: "failed" }, false)).toBe(true);
-  expect(notify({ ...base, status: "completed", exitCode: 1 }, false)).toBe(true);
-  // ...while a clean exit never does.
-  expect(notify({ ...base, status: "completed", exitCode: 0 }, false)).toBe(false);
-  expect(notify({ ...base, status: "running" }, false)).toBe(false);
+  const died = (process: typeof base & { status: BackgroundProcessStatus; exitCode?: number }) => isFailedBackgroundProcess(process);
+  expect(died({ ...base, status: "failed" })).toBe(true);
+  expect(died({ ...base, status: "declined" })).toBe(true);
+  expect(died({ ...base, status: "completed", exitCode: 1 })).toBe(true);
+  expect(died({ ...base, status: "completed", exitCode: 0 })).toBe(false);
+  expect(died({ ...base, status: "running" })).toBe(false);
 
   expect(backgroundProcessFailureTitle({ ...base, status: "completed", exitCode: 1 })).toContain("exited with code 1");
 });
@@ -290,7 +320,8 @@ test("Sofia observes a background-process failure cross-workspace, once, with re
       env: {
         SOFIA_FIXTURE_LOG: logPath,
         SOFIA_FIXTURE_BACKGROUND_TERMINAL: "1",
-        SOFIA_FIXTURE_BACKGROUND_TERMINAL_FAIL: "1",
+        // The dev server dies after its turn ended: nobody is left to act on it.
+        SOFIA_FIXTURE_BACKGROUND_TERMINAL_FAIL: "after-turn",
         SOFIA_FIXTURE_COMPLETE_BEFORE_START_REPLY: "1",
       },
     },

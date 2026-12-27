@@ -46,9 +46,14 @@ test("100 MB history parses under a 64 MB V8 heap", { timeout: 60_000 }, () => {
     const line = record("x".repeat(20_000)) + "\n";
     writeFileSync(path, "");
     for (let i = 0; i < 5200; i++) appendFileSync(path, line);
-    const parser = pathToFileURL(join(process.cwd(), "../apps/server/dist/codex-rollout-items.js")).href;
-    const reader = pathToFileURL(join(process.cwd(), "../apps/server/dist/rollout-lines.js")).href;
-    const source = `import {createRolloutParser} from ${JSON.stringify(parser)}; import {readRolloutLines} from ${JSON.stringify(reader)}; const p=createRolloutParser(10); for await (const line of readRolloutLines(${JSON.stringify(path)})) p.push(line); const items=p.finish(); console.log(JSON.stringify({count:items.length,last:items.at(-1).item.id}));`;
+    // Load the server source itself, not a build: the eval lane runs before any
+    // `apps/server` build, so a `dist/` import measured nothing on a clean
+    // checkout. Node strips the types; the hook maps the source's `./x.js`
+    // specifiers to their `.ts` files, exactly as the TypeScript build does.
+    const parser = pathToFileURL(join(import.meta.dirname, "../../apps/server/src/codex-rollout-items.ts")).href;
+    const reader = pathToFileURL(join(import.meta.dirname, "../../apps/server/src/rollout-lines.ts")).href;
+    const tsResolve = `export async function resolve(specifier, context, next) { try { return await next(specifier, context); } catch (error) { if (specifier.startsWith(".") && specifier.endsWith(".js")) return next(specifier.slice(0, -3) + ".ts", context); throw error; } }`;
+    const source = `import {register} from "node:module"; register(${JSON.stringify("data:text/javascript," + encodeURIComponent(tsResolve))}); const {createRolloutParser} = await import(${JSON.stringify(parser)}); const {readRolloutLines} = await import(${JSON.stringify(reader)}); const p=createRolloutParser(10); for await (const line of readRolloutLines(${JSON.stringify(path)})) p.push(line); const items=p.finish(); console.log(JSON.stringify({count:items.length,last:items.at(-1).item.id}));`;
     const result = execFileSync(process.execPath, ["--max-old-space-size=64", "--input-type=module", "-e", source], { encoding: "utf8", timeout: 45_000, maxBuffer: 1024 * 1024 });
     expect(JSON.parse(result)).toEqual({ count: 10, last: ":item:5199" });
   } finally { rmSync(root, { recursive: true, force: true }); }

@@ -31,6 +31,7 @@ export function codexPromptFromParts(
 ): CodexPromptFromParts {
   const images: string[] = [];
   const chunks: string[] = [];
+  const written = parts.map((part) => part.type === "text" && !part.synthetic ? part.text : "").join("");
 
   for (const part of parts) {
     if (part.type === "text") {
@@ -57,7 +58,9 @@ export function codexPromptFromParts(
     // transcript render, so the path arrives without a raw `file:///…` URL in
     // the user's own message.
     const path = filePartPath(part);
-    if (path) chunks.push(serializeMessageReference(createMessageReference(path)));
+    // A path the person already typed out says it all. Repeating it glued the
+    // marker to their last word, and it ended up inside commands.
+    if (path && !written.includes(path)) chunks.push(serializeMessageReference(createMessageReference(path)));
   }
 
   return { text: chunks.join(""), images };

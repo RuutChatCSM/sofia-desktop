@@ -71,14 +71,33 @@ function messageElementById(container: HTMLElement, messageId: string) {
   return null;
 }
 
+// Rows are in document order and stacked top to bottom, so the first visible
+// one is found by bisection: O(log n) rect reads instead of one per message.
+// Reading every row's rect on each scroll frame was a main scroll-jank source
+// on long transcripts.
 function readVisibleAnchor(container: HTMLElement): SessionScrollAnchor | undefined {
-  const bounds=container.getBoundingClientRect();
-  for(const element of container.querySelectorAll<HTMLElement>("[data-message-id]")) {
-    const rect=element.getBoundingClientRect();
-    if(rect.bottom > bounds.top && rect.top < bounds.bottom) {
-      const messageId=messageIdForElement(element);
-      if(messageId)return {messageId,offset:rect.top-bounds.top};
+  const bounds = container.getBoundingClientRect();
+  const elements = container.querySelectorAll<HTMLElement>("[data-message-id]");
+  let low = 0;
+  let high = elements.length - 1;
+  let found = -1;
+  while (low <= high) {
+    const middle = (low + high) >> 1;
+    const element = elements.item(middle);
+    if (element.getBoundingClientRect().bottom > bounds.top) {
+      found = middle;
+      high = middle - 1;
+    } else {
+      low = middle + 1;
     }
+  }
+  for (let index = Math.max(0, found); found >= 0 && index < elements.length; index += 1) {
+    const element = elements.item(index);
+    const rect = element.getBoundingClientRect();
+    if (rect.top >= bounds.bottom) break;
+    if (rect.bottom <= bounds.top) continue;
+    const messageId = messageIdForElement(element);
+    if (messageId) return { messageId, offset: rect.top - bounds.top };
   }
   return undefined;
 }
@@ -119,14 +138,16 @@ export function useSessionScrollController(options: SessionScrollControllerOptio
     if (!container) return;
     let hideTimer: ReturnType<typeof setTimeout> | undefined;
     const reveal = () => {
-      container.setAttribute("data-scroll-active", "");
+      if (!container.hasAttribute("data-scroll-active")) container.setAttribute("data-scroll-active", "");
       clearTimeout(hideTimer);
       hideTimer = setTimeout(() => container.removeAttribute("data-scroll-active"), 1200);
     };
     const clearHover = () => container.removeAttribute("data-scroll-hover");
     const trackHover = (event: MouseEvent) => {
       const bounds = container.getBoundingClientRect();
-      if (event.clientX >= bounds.right - 10 && event.clientX <= bounds.right) container.setAttribute("data-scroll-hover", "");
+      const overScrollbar = event.clientX >= bounds.right - 10 && event.clientX <= bounds.right;
+      if (overScrollbar === container.hasAttribute("data-scroll-hover")) return;
+      if (overScrollbar) container.setAttribute("data-scroll-hover", "");
       else clearHover();
     };
     container.addEventListener("mousemove", trackHover, { passive: true });
@@ -158,21 +179,45 @@ export function useSessionScrollController(options: SessionScrollControllerOptio
     [selectedSessionId],
   );
 
+  // Wheel, touch and scroll events arrive many times per frame. Measuring the
+  // anchor and writing the store on each one forced layout and re-rendered the
+  // scroll overlay mid-scroll; the position is recorded once per frame instead.
+  const manualRecordFrameRef = useRef<number | null>(null);
+  const cancelManualRecord = useCallback(() => {
+    if (manualRecordFrameRef.current === null) return;
+    window.cancelAnimationFrame(manualRecordFrameRef.current);
+    manualRecordFrameRef.current = null;
+  }, []);
+  const scheduleManualRecord = useCallback(() => {
+    if (manualRecordFrameRef.current !== null) return;
+    manualRecordFrameRef.current = window.requestAnimationFrame(() => {
+      manualRecordFrameRef.current = null;
+      const container = options.containerRef.current;
+      if (!container || isFollowing()) return;
+      setManualScroll(selectedSessionId, container.scrollTop, latestMessageTopClippedId(container), readVisibleAnchor(container));
+    });
+  }, [isFollowing, options.containerRef, selectedSessionId, setManualScroll]);
+  useEffect(() => cancelManualRecord, [cancelManualRecord]);
+
   const applyIntent = useCallback(
     (intent: ScrollIntent) => {
       const container = options.containerRef.current;
       if (!container) return;
 
-      const topClippedMessageId = latestMessageTopClippedId(container);
+      const current = getSessionScrollState(useSessionScrollStore.getState().sessions, selectedSessionId);
       if (intent.mode === "follow-tail") {
-        setStickyBottom(selectedSessionId, topClippedMessageId);
+        cancelManualRecord();
+        setStickyBottom(selectedSessionId, current.topClippedMessageId);
         useSessionTailStore.getState().clearHiddenUpdates(selectedSessionId);
         return;
       }
+      // Leaving the tail must take effect now, before the next content growth
+      // can pin the viewport back down; the precise anchor follows next frame.
+      if (current.mode !== "manual") setManualScroll(selectedSessionId, container.scrollTop, current.topClippedMessageId);
       // Detached: remember where the user is so a session switch restores it.
-      setManualScroll(selectedSessionId, container.scrollTop, topClippedMessageId, readVisibleAnchor(container));
+      scheduleManualRecord();
     },
-    [options.containerRef, selectedSessionId, setManualScroll, setStickyBottom],
+    [cancelManualRecord, options.containerRef, scheduleManualRecord, selectedSessionId, setManualScroll, setStickyBottom],
   );
 
   const updateOverflowAnchor = useCallback(() => {
@@ -397,7 +442,11 @@ export function useSessionScrollController(options: SessionScrollControllerOptio
       observedContentHeightRef.current = nextHeight;
 
       if(restorePendingRef.current){restoreManualPosition();return;}
-      if(!isFollowing())restoreManualPosition();
+      // Detached: Chromium's scroll anchoring (overflow-anchor: auto) already
+      // keeps the rows under the user's eyes still while content above them
+      // changes height. Restoring the saved anchor here as well corrected the
+      // same shift twice, which is the jump/flicker seen while scrolling up
+      // through rows that render for the first time.
 
       if (grew) {
         if (shouldFollowContentGrowth(isFollowing())) {
@@ -427,7 +476,8 @@ export function useSessionScrollController(options: SessionScrollControllerOptio
 
     const observer = new ResizeObserver(() => {
       if(restorePendingRef.current){restoreManualPosition();return;}
-      if (!shouldRepinAfterViewportResize(isFollowing())) {restoreManualPosition();return;}
+      // Detached viewports keep their position through native scroll anchoring.
+      if (!shouldRepinAfterViewportResize(isFollowing())) return;
       scrollToBottom("auto");
     });
 
@@ -452,7 +502,9 @@ export function useSessionScrollController(options: SessionScrollControllerOptio
       useSessionTailStore.getState().clearHiddenUpdates(selectedSessionId);
     }
     if(!selectedSessionId)return;
-    if(!isFollowing()){restoreManualPosition();return;}
+    // Only a pending restore (session switch, history still landing) moves a
+    // detached viewport; every streamed frame re-applying it fought the user.
+    if(!isFollowing()){if(restorePendingRef.current)restoreManualPosition();return;}
     if(restorePendingRef.current && !options.isLoading){
       restorePendingRef.current=false;
       scrollToBottom("auto");

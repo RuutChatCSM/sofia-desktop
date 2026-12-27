@@ -1,9 +1,9 @@
 /** @jsxImportSource react */
+import { TASK_MODES, TaskModeSelector } from "./task-mode-selector";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { Agent } from "@/app/lib/engine-types";
-import { AppWindowMac, ArrowLeft, ArrowUp, Check, ChevronDown, ChevronRight, FileText, FolderOpen, LoaderCircle, Paperclip, Plus, RefreshCw, Settings, Square, Terminal, X, Zap } from "lucide-react";
-import fuzzysort from "fuzzysort";
+import { AppWindowMac, ArrowLeft, ArrowUp, Bot, Box, Brain, Check, ChevronDown, ChevronRight, FileText, FolderOpen, LoaderCircle, MessageSquare, Minimize2, Package, Paperclip, Plug, Plus, RefreshCw, Settings, Shield, Square, SquareTerminal, Terminal, Zap } from "lucide-react";
 import { toast } from "@/components/ui/sonner";
 import type { CloudImportedPlugin, CloudImportedPluginFile } from "@/app/cloud/import-state";
 import type { ComposerAttachment, McpServerEntry, McpStatus, McpStatusMap, ModelOption, ModelRef, SkillCard, SlashCommandOption } from "@/app/types";
@@ -14,8 +14,18 @@ import {
   slugifyLibraryItemName,
   type ComposerSettingsSection,
 } from "@/react-app/domains/settings/library";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ModelSelect } from "@/components/model-select";
+import { ThinkingControl } from "@/components/thinking-control";
+import { ContextMeter } from "../context-meter";
+import { DictationButton } from "./dictation-button";
+import type { DictationClip } from "./use-voice-dictation";
+import { ComposerMenu, ComposerMenuRows } from "./composer-menu";
+import { fileLabel, shortGroup, visibleMenuItems, type ComposerMenuItem, type ComposerMenuPage } from "./composer-menu-items";
+import { sendToTask } from "./composer-draft-request";
+import { useCodexSessionStore } from "../../codex-session-store";
+import { NEW_TASK_SCOPE, taskModeFor, useTaskModeStore } from "../../task-mode";
+import type { DraggedTask } from "../../task-context";
+import { canRunInTerminal, requestTerminal } from "../../terminal/terminal-request";
 import { LexicalPromptEditor, syncAttachmentChipStatus, type LexicalPromptEditorHandle } from "./editor";
 import { listRunningAppsForMention } from "./app-mentions";
 import type { ComposerMentionKind } from "./mention-encoding";
@@ -51,6 +61,8 @@ type ComposerProps = {
   draft: string;
   mentions: Record<string, ComposerMentionKind>;
   onDraftChange: (value: string) => void;
+  /** Turns a recorded clip into text; the mic button appears only when this is set. */
+  onTranscribeAudio?: (clip: DictationClip) => Promise<string>;
   onSend: () => void | Promise<void>;
   onSteer: () => void | Promise<void>;
   onQueue: () => void | Promise<void>;
@@ -84,7 +96,7 @@ type ComposerProps = {
   attachmentsDisabledReason: string | null;
   modelVariantLabel: string;
   modelVariant: string | null;
-  modelBehaviorOptions?: { value: string | null; label: string }[];
+  modelBehaviorOptions?: { value: string | null; label: string; description?: string }[];
   onModelVariantChange: (value: string | null) => void;
   agentLabel: string;
   selectedAgent: string | null;
@@ -103,6 +115,9 @@ type ComposerProps = {
   recentFiles: string[];
   searchFiles: (query: string) => Promise<string[]>;
   onInsertMention: (kind: ComposerMentionKind, value: string) => void;
+  /** Whose other chats "@" can add to this message, and how. */
+  workspaceId?: string | null;
+  onAddChat?: (task: DraggedTask) => void;
   /** Sent-prompt history (oldest first) recalled with ArrowUp/ArrowDown (#2012). */
   inputHistory?: string[];
   onPasteText: (text: string) => void;
@@ -131,6 +146,12 @@ type ComposerProps = {
 const FLUSH_PROMPT_EVENT = "sofia:flushPromptDraft";
 const FOCUS_PROMPT_EVENT = "sofia:focusPrompt";
 const DEFAULT_AGENT_NAME = "sofia";
+/** The "@…" being typed, which whatever is picked takes the place of. */
+const TRAILING_MENTION = /@([^\s@]*)$/;
+/** Built-in commands the menu already offers as a row. A project's own "plan" still shows. */
+function hasMenuRow(command: SlashCommandOption) {
+  return command.name === "compact" || (command.name === "plan" && command.description === "Explore an approach before making changes");
+}
 
 function isNonDefaultAgent(agent: Agent) {
   return agent.name !== DEFAULT_AGENT_NAME;
@@ -232,7 +253,7 @@ export function ReactSessionComposer(props: ComposerProps) {
   const [mentionError, setMentionError] = useState<string | null>(null);
   const [mentionOpen, setMentionOpen] = useState(false);
   const [menuIndex, setMenuIndex] = useState(0);
-  const menuItemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const [menuPage, setMenuPage] = useState<ComposerMenuPage | null>(null);
   const commandsCacheRef = useRef<SlashCommandOption[] | null>(null);
   const commandsRequestRef = useRef<Promise<SlashCommandOption[]> | null>(null);
   const skillsRequestRef = useRef<Promise<SkillCard[]> | null>(null);
@@ -281,7 +302,6 @@ export function ReactSessionComposer(props: ComposerProps) {
   //   a second Escape within that window stops the agent.
   const [escapeArmed, setEscapeArmed] = useState(false);
   const followUpMode = useFollowUpPreference((state) => state.mode);
-  const setFollowUpMode = useFollowUpPreference((state) => state.setMode);
   const escapeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const disarmEscape = useCallback(() => {
@@ -366,11 +386,13 @@ export function ReactSessionComposer(props: ComposerProps) {
   useEffect(() => {
     setSlashOpen(slashOpenNext);
     setMenuIndex(0);
+    if (!slashOpenNext) setMenuPage(null);
   }, [slashOpenNext, slashQuery]);
 
   useEffect(() => {
     setMentionOpen(mentionOpenNext);
     setMenuIndex(0);
+    if (!mentionOpenNext) setMenuPage(null);
   }, [mentionOpenNext, mentionQuery]);
 
   useEffect(() => {
@@ -482,7 +504,7 @@ export function ReactSessionComposer(props: ComposerProps) {
   }, [toolMenuOpen]);
 
   useEffect(() => {
-    if (!slashOpen && !toolMenuOpen) return;
+    if (!slashOpen && !mentionOpen && !toolMenuOpen) return;
     const openId = toolMenuLoadRef.current.openId;
     if (toolMenuOpen && toolMenuLoadRef.current.commands) return;
     if (toolMenuOpen) toolMenuLoadRef.current.commands = true;
@@ -516,7 +538,7 @@ export function ReactSessionComposer(props: ComposerProps) {
     return () => {
       cancelled = true;
     };
-  }, [slashOpen, toolMenuOpen, loadCommands]);
+  }, [mentionOpen, slashOpen, toolMenuOpen, loadCommands]);
 
   useEffect(() => {
     if (!mentionOpen) return;
@@ -673,9 +695,9 @@ export function ReactSessionComposer(props: ComposerProps) {
   }, [orgMcp.error, toolMenuOpen]);
 
   useEffect(() => {
-    if (!slashOpen && !toolMenuOpen) return;
+    if (!slashOpen && !mentionOpen && !toolMenuOpen) return;
     const openId = toolMenuLoadRef.current.openId;
-    if ((slashOpen || toolMenuSection === "skills") && (!toolMenuOpen || !toolMenuLoadRef.current.skills)) {
+    if ((slashOpen || mentionOpen || toolMenuSection === "skills") && (!toolMenuOpen || !toolMenuLoadRef.current.skills)) {
       let cancelled = false;
       if (toolMenuOpen) toolMenuLoadRef.current.skills = true;
       setSkillsLoading(true);
@@ -703,22 +725,12 @@ export function ReactSessionComposer(props: ComposerProps) {
       };
     }
     return undefined;
-  }, [loadSkills, slashOpen, toolMenuOpen, toolMenuSection]);
+  }, [loadSkills, mentionOpen, slashOpen, toolMenuOpen, toolMenuSection]);
 
   const slashItems = useMemo<ComposerSlashCommandOption[]>(
     () => [...commands, ...connectSkillSlashCommandOptions(skills)],
     [commands, skills],
   );
-  const slashFiltered = useMemo(() => {
-    if (!slashOpen) return [];
-    if (!slashQuery) return slashItems.slice(0, 8);
-    return fuzzysort.go(slashQuery, slashItems, { keys: ["name", "description"], limit: 8 }).map((entry) => entry.obj);
-  }, [slashItems, slashOpen, slashQuery]);
-  const mentionFiltered = useMemo(() => {
-    if (!mentionOpen) return [];
-    if (!mentionQuery) return mentionItems.slice(0, 8);
-    return fuzzysort.go(mentionQuery, mentionItems, { keys: ["label"], limit: 8 }).map((entry) => entry.obj);
-  }, [mentionItems, mentionOpen, mentionQuery]);
   const pastedTextTokens = useMemo(
     () => props.pastedText.map((item) => ({ label: item.label, lines: item.lines, text: item.text })),
     [props.pastedText],
@@ -731,7 +743,6 @@ export function ReactSessionComposer(props: ComposerProps) {
   }, [props.onExpandPastedText, props.pastedText]);
 
   const activeMenu = slashOpen ? "slash" : mentionOpen ? "mention" : null;
-  const activeItems = activeMenu === "slash" ? slashFiltered : activeMenu === "mention" ? mentionFiltered : [];
   const toolCommandItems = commands.filter(isLibraryCommand);
   const toolSkillItems = commands.filter((command) => command.source === "skill");
   const localCommandSkillNames = new Set(toolSkillItems.map((command) => command.name));
@@ -824,20 +835,6 @@ export function ReactSessionComposer(props: ComposerProps) {
     setToolMenuSection("plugins");
   }, [activePlugin, pluginsLoaded, toolMenuSection]);
 
-  useEffect(() => {
-    if (!activeItems.length) {
-      setMenuIndex(0);
-      return;
-    }
-    setMenuIndex((current) => Math.max(0, Math.min(current, activeItems.length - 1)));
-  }, [activeItems.length]);
-
-  useEffect(() => {
-    menuItemRefs.current.length = activeItems.length;
-    const target = menuItemRefs.current[menuIndex];
-    target?.scrollIntoView({ block: "nearest" });
-  }, [menuIndex, activeItems.length]);
-
   const applyCommandSelection = (command: ComposerSlashCommandOption, options?: { replaceSkillDraft?: boolean }) => {
     if (command.skill) {
       applySkillSelection(command.skill, options);
@@ -852,46 +849,32 @@ export function ReactSessionComposer(props: ComposerProps) {
     setToolMenuOpen(false);
   };
 
-  const applySkillSelection = (input: string | SkillCard, options?: { replaceSkillDraft?: boolean }) => {
+  const applySkillSelection = (input: string | SkillCard, options?: { replaceSkillDraft?: boolean; replaceMention?: boolean }) => {
     const skill = typeof input === "string"
       ? { name: input, path: "", origin: "local" as const }
       : input;
-    if (skill.origin === "sofia-connect") {
-      const slug = skillSlashCommandName(skill);
-      const token = encodeConnectSkillToken({
-        slug,
-        name: skill.name,
-        marketplace: skill.marketplaceName ?? "assigned",
-        capability: skill.connectCapabilityName ?? skill.name,
-      });
-      if (options?.replaceSkillDraft) {
-        props.onDraftChange(`${token} `);
-      } else {
-        const editor = editorRef.current;
-        if (editor) {
-          editor.insertSkillAtSelection(slug, token);
-        } else {
-          const separator = props.draft.length > 0 && !/\s$/.test(props.draft) ? " " : "";
-          props.onDraftChange(`${props.draft}${separator}${token} `);
-        }
-      }
-      setSlashOpen(false);
-      setToolMenuOpen(false);
-      return;
-    }
-    const name = skill.name;
+    const connected = skill.origin === "sofia-connect";
+    const name = connected ? skillSlashCommandName(skill) : skill.name;
+    const connectToken = connected ? encodeConnectSkillToken({
+      slug: name,
+      name: skill.name,
+      marketplace: skill.marketplaceName ?? "assigned",
+      capability: skill.connectCapabilityName ?? skill.name,
+    }) : undefined;
+    const token = connectToken ?? `[skill ${name}]`;
+    const editor = editorRef.current;
     if (options?.replaceSkillDraft) {
-      props.onDraftChange(`[skill ${name}] `);
+      props.onDraftChange(`${token} `);
+    } else if (options?.replaceMention) {
+      props.onDraftChange(props.draft.replace(TRAILING_MENTION, `${token} `));
+    } else if (editor) {
+      editor.insertSkillAtSelection(name, connectToken);
     } else {
-      const editor = editorRef.current;
-      if (editor) {
-        editor.insertSkillAtSelection(name);
-      } else {
-        const separator = props.draft.length > 0 && !/\s$/.test(props.draft) ? " " : "";
-        props.onDraftChange(`${props.draft}${separator}[skill ${name}] `);
-      }
+      const separator = props.draft.length > 0 && !/\s$/.test(props.draft) ? " " : "";
+      props.onDraftChange(`${props.draft}${separator}${token} `);
     }
     setSlashOpen(false);
+    setMentionOpen(false);
     setToolMenuOpen(false);
   };
 
@@ -940,23 +923,108 @@ export function ReactSessionComposer(props: ComposerProps) {
     props.onOpenSettingsSection?.(composerConfigureSectionForMenu(toolMenuSection));
   };
 
-  const acceptActiveItem = () => {
-    if (!activeItems.length) return false;
-    if (activeMenu === "slash") {
-      const command = slashFiltered[menuIndex];
-      if (!command) return false;
-      applyCommandSelection(command, { replaceSkillDraft: true });
-      return true;
+  // Everything "/" offers: how Sofia works, then what to do, then what it knows.
+  const slashMenuItems = (): ComposerMenuItem[] => {
+    const scope = props.sessionId || NEW_TASK_SCOPE;
+    const mode = taskModeFor(scope);
+    const clear = () => props.onDraftChange("");
+    const openTools = (section: ToolMenuSection) => { clear(); setToolMenuSection(section); setToolMenuOpen(true); };
+    const levels = props.modelBehaviorOptions ?? [];
+    const permissions = rootRef.current?.querySelector<HTMLButtonElement>("[data-approval-mode]");
+    // Both controls already name what is chosen; the menu repeats them, so it can never disagree.
+    const model = rootRef.current?.querySelector('[aria-label="Change model"]')?.textContent;
+    const items: ComposerMenuItem[] = [];
+    if (!props.steering) {
+      if (!props.compact) for (const entry of TASK_MODES) items.push({
+        id: `mode:${entry.mode}`, group: "Mode", title: entry.title, detail: entry.description.replace(/\.$/, ""), icon: entry.icon, keywords: "mode", checked: entry.mode === mode,
+        run: () => { useTaskModeStore.getState().setMode(scope, entry.mode); clear(); },
+      });
+      items.push({ id: "model", group: "Settings", title: "Model", ...(model ? { value: model } : {}), icon: Box, keywords: "provider switch", run: () => { clear(); props.onModelPickerOpenChange(true); } });
+      if (levels.length > 1) items.push({
+        id: "thinking", group: "Settings", title: "Thinking", value: props.modelVariantLabel, icon: Brain, keywords: "reasoning effort",
+        page: { title: "Thinking", items: levels.map((level) => ({
+          id: `thinking:${level.value ?? "default"}`, group: "Thinking", title: level.label, ...(level.description ? { detail: level.description } : {}), icon: Brain, checked: level.value === props.modelVariant,
+          run: () => { props.onModelVariantChange(level.value); clear(); },
+        })) },
+      });
     }
-    if (activeMenu === "mention") {
-      const item = mentionFiltered[menuIndex];
-      if (!item) return false;
-      props.onInsertMention(item.kind, item.value);
-      setMentionOpen(false);
-      return true;
+    if (permissions) items.push({ id: "permissions", group: "Settings", title: "Permissions", value: permissions.title, icon: Shield, keywords: "approval access", run: () => { clear(); permissions.click(); } });
+    const agentsToPick = agents.filter(isNonDefaultAgent);
+    if (agentsToPick.length > 0) items.push({
+      id: "agent", group: "Settings", title: "Agent", value: props.agentLabel, icon: Bot,
+      page: { title: "Agent", items: [
+        { id: "agent:default", group: "Agent", title: t("composer.default_agent"), icon: Bot, checked: !props.selectedAgent, run: () => { applyAgentSelection(null); clear(); } },
+        ...agentsToPick.map((agent) => ({ id: `agent:${agent.name}`, group: "Agent", title: agent.name, ...(agent.description ? { detail: agent.description } : {}), icon: Bot, checked: props.selectedAgent === agent.name, run: () => { applyAgentSelection(agent.name); clear(); } })),
+      ] },
+    });
+    items.push({ id: "connections", group: "Settings", title: "Connections", detail: "MCP servers and their status", icon: Plug, keywords: "mcp tools", run: () => openTools("connections") });
+    items.push({ id: "plugins", group: "Settings", title: "Plugins", detail: "What this project has installed", icon: Package, keywords: "extensions", run: () => openTools("plugins") });
+
+    const { sessionId } = props;
+    // Nothing to compact before the first message, or while a turn is running.
+    if (sessionId && !props.busy && useCodexSessionStore.getState().sessions[sessionId]?.items.length) items.push({
+      id: "compact", group: "Actions", title: "Compact chat", detail: "Summarize it to free up context", icon: Minimize2, keywords: "summarize context",
+      run: () => { clear(); sendToTask(sessionId, "/compact"); },
+    });
+    if (sessionId && canRunInTerminal()) items.push({ id: "terminal", group: "Actions", title: "New terminal", detail: "In this project’s folder", icon: SquareTerminal, keywords: "shell console", run: () => { clear(); requestTerminal({ type: "new" }); } });
+    for (const command of commands) {
+      if (hasMenuRow(command) || command.source === "skill") continue;
+      items.push({ id: `command:${command.id}`, group: "Actions", title: `/${command.name}`, ...(command.description ? { detail: command.description } : {}), icon: command.source === "mcp" ? Plug : Terminal, run: () => applyCommandSelection(command) });
     }
-    return false;
+    return [...items, ...shortGroup(skillRows({ replaceSkillDraft: true }), 5, { title: "All skills", icon: Zap })];
   };
+
+  const skillRows = (options: { replaceSkillDraft?: boolean; replaceMention?: boolean }): ComposerMenuItem[] => skillMenuItems.map((skill) => ({
+    id: `skill:${skill.origin ?? "local"}:${skill.path || skill.name}`,
+    group: "Skills",
+    title: skillMenuSlashCommandName(skill),
+    ...(skill.description ? { detail: skill.description } : {}),
+    icon: Zap,
+    run: () => applySkillSelection(skill, options),
+  }));
+
+  // Everything "@" can bring into the message.
+  const mentionMenuItems = (): ComposerMenuItem[] => {
+    const withoutMention = () => props.draft.replace(TRAILING_MENTION, "");
+    const add = (item: MentionItem) => () => { props.onInsertMention(item.kind, item.value); setMentionOpen(false); };
+    const rows = (kind: ComposerMentionKind) => mentionItems.filter((item) => item.kind === kind);
+    const files = rows("file").map((item): ComposerMenuItem => {
+      const folder = /[\\/]$/.test(item.value);
+      return { id: item.id, group: "Files", ...fileLabel(item.label), keywords: item.label, icon: folder ? FolderOpen : FileText, run: add(item) };
+    });
+    const { onAddChat, workspaceId } = props;
+    const chats = onAddChat && workspaceId ? Object.values(useCodexSessionStore.getState().sessions)
+      .map(({ session }) => session)
+      .filter((session) => session.workspaceId === workspaceId && session.id !== props.sessionId && !session.archived && !session.parentSessionId && session.title && session.title !== "New session")
+      .sort((a, b) => (Date.parse(b.updated ?? b.created) || 0) - (Date.parse(a.updated ?? a.created) || 0))
+      .map((session): ComposerMenuItem => ({
+        id: `chat:${session.id}`, group: "Chats", title: session.title, icon: MessageSquare,
+        run: () => { setMentionOpen(false); onAddChat({ sessionId: session.id, workspaceId, title: session.title }); },
+      })) : [];
+    return [
+      ...(props.attachmentsEnabled ? [{ id: "upload", group: "Add", title: "Upload files", detail: "From this computer", icon: Paperclip, keywords: "attach image", run: () => { props.onDraftChange(withoutMention()); fileInput?.click(); } }] : []),
+      ...shortGroup(files, 6, { title: "More files", icon: FolderOpen }),
+      ...shortGroup(chats, 4, { title: "All chats", icon: MessageSquare }),
+      ...shortGroup(skillRows({ replaceMention: true }), 3, { title: "All skills", icon: Zap }),
+      ...rows("agent").map((item): ComposerMenuItem => ({ id: item.id, group: "Agents", title: item.label, detail: "Hand this chat to it", icon: Bot, run: add(item) })),
+      ...shortGroup(rows("app").map((item): ComposerMenuItem => ({ id: item.id, group: "Apps on this Mac", title: item.label, icon: AppWindowMac, run: add(item) })), 4, { title: "All open apps", icon: AppWindowMac }),
+    ];
+  };
+
+  const menuQuery = activeMenu === "slash" ? slashQuery : mentionQuery;
+  const activeItems = activeMenu
+    ? visibleMenuItems(menuPage?.items ?? (activeMenu === "slash" ? slashMenuItems() : mentionMenuItems()), menuQuery)
+    : [];
+  const activeIndex = Math.max(0, Math.min(menuIndex, activeItems.length - 1));
+
+  const acceptMenuItem = (item: ComposerMenuItem) => {
+    if (!("page" in item)) return item.run();
+    setMenuPage(item.page);
+    setMenuIndex(Math.max(0, item.page.items.findIndex((entry) => entry.checked)));
+    // The page has its own search, starting empty.
+    if (menuQuery) props.onDraftChange(activeMenu === "slash" ? "/" : props.draft.replace(TRAILING_MENTION, "@"));
+  };
+  const leaveMenuPage = () => { setMenuPage(null); setMenuIndex(0); };
 
   // Listen for cross-app focus + draft flush events. The Solid shell uses
   // these from deep-link handlers, the command palette, and the browser
@@ -1086,27 +1154,40 @@ export function ReactSessionComposer(props: ComposerProps) {
       }
     }
 
-    if (!activeMenu || !activeItems.length) return;
+    if (!activeMenu) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      if (menuPage) return leaveMenuPage();
+      setSlashOpen(false);
+      setMentionOpen(false);
+      return;
+    }
+    if (!activeItems.length) return;
+    if (event.key === "ArrowRight" && activeItems[activeIndex] && "page" in activeItems[activeIndex]) {
+      event.preventDefault();
+      acceptMenuItem(activeItems[activeIndex]);
+      return;
+    }
+    if (event.key === "ArrowLeft" && menuPage) {
+      event.preventDefault();
+      leaveMenuPage();
+      return;
+    }
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setMenuIndex((current) => (current + 1) % activeItems.length);
+      setMenuIndex((activeIndex + 1) % activeItems.length);
       return;
     }
     if (event.key === "ArrowUp") {
       event.preventDefault();
-      setMenuIndex((current) => (current - 1 + activeItems.length) % activeItems.length);
+      setMenuIndex((activeIndex - 1 + activeItems.length) % activeItems.length);
       return;
     }
     if (event.key === "Enter" || event.key === "Tab") {
       event.preventDefault();
       event.stopPropagation();
-      void acceptActiveItem();
+      acceptMenuItem(activeItems[activeIndex]!);
       return;
-    }
-    if (event.key === "Escape") {
-      event.preventDefault();
-      setSlashOpen(false);
-      setMentionOpen(false);
     }
   };
 
@@ -1132,122 +1213,9 @@ export function ReactSessionComposer(props: ComposerProps) {
     props.onAttachFiles(inputFiles);
   };
 
-  const panelRoundedClass =
-    mentionOpen || slashOpen
-      ? "rounded-t-[18px] border-t-transparent"
-      : "";
-
-  const renderSlashMenu = () => {
-    if (!slashOpen) return null;
-    return (
-      <div className="absolute bottom-full left-[-1px] right-[-1px] z-30">
-          <div className="overflow-hidden rounded-t-[20px] border border-dls-border border-b-0 bg-dls-canvas shadow-[var(--dls-shell-shadow)]">
-            <div
-              role="presentation"
-              className="max-h-64 overflow-y-auto p-2"
-              onMouseDown={(event) => event.preventDefault()}
-          >
-            {slashFiltered.length > 0 ? (
-              <div className="grid gap-1">
-                {slashFiltered.map((command, index) => (
-                  <button
-                    key={command.id}
-                    ref={(element) => {
-                      menuItemRefs.current[index] = element;
-                    }}
-                    type="button"
-                    className={`flex w-full items-start gap-3 rounded-[16px] px-3 py-2.5 text-left transition-colors hover:bg-gray-2/70 ${activeMenu === "slash" && slashFiltered[menuIndex]?.id === command.id ? "bg-gray-3 text-gray-12" : "text-gray-11"}`}
-                    onMouseEnter={() => setMenuIndex(index)}
-                    onMouseDown={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                      applyCommandSelection(command, { replaceSkillDraft: true });
-                    }}
-                    onClick={(event) => {
-                      if (event.detail === 0) applyCommandSelection(command, { replaceSkillDraft: true });
-                    }}
-                  >
-                    <Terminal size={14} className="mt-0.5 shrink-0 text-gray-9" />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-3">
-                        <div className="truncate text-xs font-semibold">/{command.name}</div>
-                        {command.source && command.source !== "command" ? (
-                          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide ${command.source === "skill" ? "bg-violet-3/40 text-violet-11" : "bg-cyan-3/40 text-cyan-11"}`}>
-                            {command.source === "skill" ? t("composer.skill_source") : t("composer.mcps_label")}
-                          </span>
-                        ) : null}
-                      </div>
-                      {command.description ? <div className="truncate text-xs text-gray-10">{command.description}</div> : null}
-                    </div>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div className="px-3 py-2 text-xs text-gray-10">
-                {(!commandsLoaded && commandsLoading) || skillsLoading ? t("composer.loading_commands") : t("composer.no_commands")}
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-    );
-  };
-
-  const renderMentionMenu = () => {
-    if (!mentionOpen) return null;
-    return (
-      <div className="absolute bottom-full left-[-1px] right-[-1px] z-30">
-          <div className="overflow-hidden rounded-t-[20px] border border-dls-border border-b-0 bg-dls-canvas shadow-[var(--dls-shell-shadow)]">
-            <div
-              role="presentation"
-              className="max-h-64 overflow-y-auto p-2"
-              onMouseDown={(event) => event.preventDefault()}
-          >
-            <div className="px-3 py-2 text-xs font-medium text-dls-secondary">Files and context</div>
-            {mentionError ? <div role="alert" className="px-3 py-2 text-xs text-red-10">{mentionError}</div> : null}
-            {!mentionFiltered.length ? <div role="status" className="px-3 py-3 text-sm text-dls-secondary">{mentionLoading ? "Finding files…" : "No matching files. Try a different name."}</div> : null}
-            <div className="grid gap-1">
-              {mentionFiltered.map((item, index) => (
-                <button
-                  key={item.id}
-                  ref={(element) => {
-                    menuItemRefs.current[index] = element;
-                  }}
-                  type="button"
-                  className={`flex w-full items-start gap-3 rounded-[16px] px-3 py-2.5 text-left transition-colors hover:bg-gray-2/70 ${activeMenu === "mention" && mentionFiltered[menuIndex]?.id === item.id ? "bg-gray-3 text-gray-12" : "text-gray-11"}`}
-                  onMouseEnter={() => setMenuIndex(index)}
-                  onClick={() => {
-                    props.onInsertMention(item.kind, item.value);
-                    setMentionOpen(false);
-                  }}
-                >
-                  {item.kind === "agent" ? (
-                    <Zap size={14} className="mt-0.5 shrink-0 text-gray-9" />
-                  ) : item.kind === "app" ? (
-                    <AppWindowMac size={14} className="mt-0.5 shrink-0 text-gray-9" />
-                  ) : /[\\/]$/.test(item.value) ? (
-                    <FolderOpen size={14} className="mt-0.5 shrink-0 text-gray-9" />
-                  ) : (
-                    <FileText size={14} className="mt-0.5 shrink-0 text-gray-9" />
-                  )}
-                  <div className="min-w-0">
-                    <div className="truncate text-xs font-semibold">{item.kind === "file" ? item.label.replace(/[\\/]+$/, "") : `@${item.label}`}</div>
-                    <div className="truncate text-xs text-gray-10">
-                      {item.kind === "agent"
-                        ? t("composer.agent_label")
-                        : item.kind === "app"
-                          ? t("composer.app_kind")
-                          : /[\\/]$/.test(item.value) ? "Folder" : t("composer.file_kind")}
-                    </div>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  };
+  const menuEmpty = activeMenu === "slash"
+    ? (!commandsLoaded && commandsLoading) || skillsLoading ? t("composer.loading_commands") : t("composer.no_commands")
+    : mentionLoading ? "Finding files…" : "Nothing matches. Try a different name.";
 
   return (
     <div
@@ -1264,21 +1232,34 @@ export function ReactSessionComposer(props: ComposerProps) {
         imeComposingRef.current = false;
       }}
     >
-      <div className={props.compact || props.flush ? "" : "max-w-[800px] mx-auto sofia-composer-dock"}>
+      <div className={props.compact || props.flush ? "" : "max-w-[672px] mx-auto sofia-composer-dock"}>
         {props.aboveComposer ? (
-          <div className="sofia-composer-queue relative mx-3 -mb-3 rounded-t-[16px] border border-dls-border bg-dls-surface-muted pb-3 max-sm:mx-2">
+          <div className="sofia-composer-queue relative mx-3 -mb-3 rounded-t-xl border border-dls-border bg-dls-surface-muted pb-3 max-sm:mx-2">
             {props.aboveComposer}
           </div>
         ) : null}
         {/* Main composer panel */}
         <div
           data-composer-compact={props.compact ? "" : undefined}
-          className={`sofia-composer-panel relative overflow-visible ${props.compact ? "rounded-[18px]" : "rounded-[24px]"} border border-dls-border bg-dls-canvas shadow-sm transition-colors ${panelRoundedClass}`}
+          className={`sofia-composer-panel relative overflow-visible rounded-xl border border-studio-line-strong bg-studio-input transition-colors`}
         >
           {props.topAccessory ? <div className="relative z-10">{props.topAccessory}</div> : null}
 
-          {renderMentionMenu()}
-          {renderSlashMenu()}
+          {activeMenu ? (
+            <ComposerMenu label={activeMenu === "slash" ? "Commands" : "Files and context"}>
+              {activeMenu === "mention" && mentionError ? <div role="alert" className="px-2.5 py-2 text-xs text-red-10">{mentionError}</div> : null}
+              <ComposerMenuRows
+                items={activeItems}
+                active={activeIndex}
+                query={menuQuery}
+                page={menuPage?.title ?? null}
+                empty={menuEmpty}
+                onActive={setMenuIndex}
+                onAccept={acceptMenuItem}
+                onBack={leaveMenuPage}
+              />
+            </ComposerMenu>
+          ) : null}
 
           {/*
             The pasted-text chip used to render twice — once inline inside
@@ -1288,7 +1269,7 @@ export function ReactSessionComposer(props: ComposerProps) {
             removes it with backspace like any other inline token.
           */}
 
-          <div className={props.compact ? "px-3 pt-1.5 pb-0.5" : "px-4 pt-3 pb-2"}>
+          <div className={props.compact ? "px-3 pt-1.5 pb-0.5" : "@container/composer px-1.5 pt-2.5 pb-1.5"}>
             {/* Editor */}
             <LexicalPromptEditor
               ref={editorRef}
@@ -1378,8 +1359,8 @@ export function ReactSessionComposer(props: ComposerProps) {
             />
 
             {/* Action row — tools, attachments, model, and send stay on one line */}
-            <div data-composer-action-row="" className={props.compact ? "mt-1 flex items-center gap-1" : "mt-2 flex items-center gap-1.5"}>
-              <div className="flex min-w-0 flex-1 items-center gap-1.5">
+            <div data-composer-action-row="" className={props.compact ? "mt-1 flex items-center gap-1" : "mt-2 flex items-center gap-0.5"}>
+              <div className="flex min-w-0 flex-1 items-center gap-0.5">
                 <input
                   ref={(element) => {
                     fileInput = element ?? undefined;
@@ -1403,7 +1384,7 @@ export function ReactSessionComposer(props: ComposerProps) {
                 >
                   <button
                     type="button"
-                    className={`inline-flex h-9 max-h-9 w-9 shrink-0 items-center justify-center rounded-md transition-colors ${toolMenuOpen ? "bg-gray-3 text-gray-12" : "text-gray-10 hover:bg-gray-3"}`}
+                    className={`inline-flex h-7 max-h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors ${toolMenuOpen ? "bg-gray-3 text-gray-12" : "text-gray-10 hover:bg-gray-3"}`}
                     onClick={() => {
                       setMentionOpen(false);
                       setMentionItems([]);
@@ -1451,7 +1432,7 @@ export function ReactSessionComposer(props: ComposerProps) {
                           <button type="button" className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm text-gray-11 hover:bg-gray-3" onClick={() => { setToolMenuOpen(false); props.onDraftChange(`${props.draft}${props.draft && !/\s$/.test(props.draft) ? " " : ""}@`); requestAnimationFrame(() => rootRef.current?.querySelector<HTMLElement>("[contenteditable='true']")?.focus()); }}>
                             <FileText size={15} />Files and folders
                           </button>
-                          <button type="button" disabled={!props.attachmentsEnabled} className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm text-gray-11 hover:bg-gray-3 disabled:opacity-50" onClick={() => { setToolMenuOpen(false); fileInput?.click(); }}>
+                          <button type="button" disabled={!props.attachmentsEnabled} title={props.attachmentsDisabledReason ?? undefined} className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm text-gray-11 hover:bg-gray-3 disabled:opacity-50" onClick={() => { setToolMenuOpen(false); fileInput?.click(); }}>
                             <Paperclip size={15} />Upload files
                           </button>
                           <div className="my-1 border-t border-dls-border" />
@@ -1649,28 +1630,13 @@ export function ReactSessionComposer(props: ComposerProps) {
                     document.body,
                   ) : null}
                 </div>
-                <button
-                  type="button"
-                  className={`inline-flex h-9 max-h-9 w-9 shrink-0 items-center justify-center rounded-md text-gray-10 transition-colors hover:bg-gray-3 ${
-                    !props.attachmentsEnabled ? "cursor-not-allowed opacity-60" : ""
-                  }`}
-                  onClick={() => {
-                    if (!props.attachmentsEnabled) return;
-                    fileInput?.click();
-                  }}
-                  disabled={!props.attachmentsEnabled}
-                  title={props.attachmentsDisabledReason ?? t("composer.attach_files")}
-                >
-                  <Paperclip size={16} />
-                </button>
-
                 {/* Agent picker (#2101/#1971). Only shown once a non-default
                     agent is selected. Switching back to Default agent lives in
                     this menu and in the + tools menu. */}
                 <div ref={agentMenuRef} className={showAgentPicker ? "relative" : "hidden"}>
                   <button
                     type="button"
-                    className="flex h-9 max-h-9 items-center gap-1 rounded-md px-1.5 text-[12px] font-medium text-gray-10 transition-colors hover:bg-gray-3 hover:text-gray-12"
+                    className="flex h-7 max-h-7 items-center gap-1 rounded-md px-1.5 text-[13px] font-medium text-gray-10 transition-colors hover:bg-gray-3 hover:text-gray-12"
                     onClick={() => setAgentMenuOpen((value) => !value)}
                     disabled={props.busy}
                     aria-expanded={agentMenuOpen}
@@ -1730,27 +1696,40 @@ export function ReactSessionComposer(props: ComposerProps) {
                   ) : null}
                 </div>
 
-                <ModelSelect
-                  open={props.modelPickerOpen}
-                  value={props.selectedModel}
-                  hideValue={props.organizationModelsEmpty}
-                  onOpenChange={props.onModelPickerOpenChange}
-                  onChange={(model, variant) => {
-                    if (!props.steering) props.onModelChange(model, variant);
-                  }}
-                  disabled={props.steering}
-                  sessionId={props.sessionId}
-                  sofiaModelsEntitled={props.sofiaModelsEntitled}
-                  sofiaModelsSyncing={props.sofiaModelsSyncing}
-                  fallbackOptions={props.modelOptions}
-                  behaviorValue={props.modelVariant}
-                  behaviorLabel={props.modelVariantLabel}
-                  behaviorOptions={props.modelBehaviorOptions}
-                  onBehaviorChange={(value) => {
-                    if (!props.steering) props.onModelVariantChange(value);
-                  }}
-                />
+                {props.compact ? null : <TaskModeSelector sessionId={props.sessionId} disabled={props.steering} />}
                 {props.approvalAccessory ? <div className="shrink-0">{props.approvalAccessory}</div> : null}
+                <div className="ml-auto flex min-w-0 items-center">
+                  <ModelSelect
+                    open={props.modelPickerOpen}
+                    value={props.selectedModel}
+                    hideValue={props.organizationModelsEmpty}
+                    onOpenChange={props.onModelPickerOpenChange}
+                    onChange={(model, variant) => {
+                      if (!props.steering) props.onModelChange(model, variant);
+                    }}
+                    disabled={props.steering}
+                    sessionId={props.sessionId}
+                    sofiaModelsEntitled={props.sofiaModelsEntitled}
+                    sofiaModelsSyncing={props.sofiaModelsSyncing}
+                    fallbackOptions={props.modelOptions}
+                    behaviorValue={props.modelVariant}
+                    behaviorLabel={props.modelVariantLabel}
+                    behaviorOptions={props.modelBehaviorOptions}
+                    onBehaviorChange={(value) => {
+                      if (!props.steering) props.onModelVariantChange(value);
+                    }}
+                  />
+                  <ThinkingControl
+                    value={props.modelVariant}
+                    options={props.modelBehaviorOptions}
+                    disabled={props.steering}
+                    compact={props.compact}
+                    onChange={(value) => {
+                      if (!props.steering) props.onModelVariantChange(value);
+                    }}
+                  />
+                  {props.sessionId ? <ContextMeter sessionId={props.sessionId} /> : null}
+                </div>
                 {props.modelUnavailable ? props.onRefreshOrganizationModels ? (
                   <button
                     type="button"
@@ -1781,40 +1760,33 @@ export function ReactSessionComposer(props: ComposerProps) {
                 - Busy: stop icon in that same slot (Enter uses the preference;
                   Cmd/Ctrl+Shift+Enter uses the opposite behavior).
               */}
-              <div className="ml-auto flex shrink-0 items-center gap-1.5">
+              <div className="ml-auto flex shrink-0 items-center gap-1">
+                {props.onTranscribeAudio ? (
+                  <DictationButton
+                    transcribe={props.onTranscribeAudio}
+                    compact={props.compact}
+                    disabled={props.disabled}
+                    onText={(text) => {
+                      // Dictated words join the draft like typed ones: after a
+                      // space, never glued to the previous word.
+                      const current = draftRef.current;
+                      const separator = current.length > 0 && !/\s$/.test(current) ? " " : "";
+                      props.onDraftChange(`${current}${separator}${text}`);
+                    }}
+                  />
+                ) : null}
                 {props.busy ? (
                   <>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        aria-label="Follow-up behavior"
-                        title="Choose how Enter sends follow-ups. Cmd/Ctrl+Shift+Enter uses the other behavior."
-                        className="inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-gray-11 transition-colors hover:bg-gray-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gray-7"
-                      >
-                        {followUpMode === "queue" ? "Queue" : "Steer"}
-                        <ChevronDown className="size-3 text-gray-9" aria-hidden="true" />
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent side="top" align="end" className="w-64 rounded-xl">
-                        <DropdownMenuRadioGroup value={followUpMode} onValueChange={(value) => setFollowUpMode(value === "queue" ? "queue" : "steer")}>
-                          <DropdownMenuRadioItem value="steer" className="items-start rounded-lg py-2.5">
-                            <span className="flex flex-col gap-0.5"><span>Steer</span><span className="text-xs font-normal text-muted-foreground">Guide the current task while it works</span></span>
-                          </DropdownMenuRadioItem>
-                          <DropdownMenuRadioItem value="queue" className="items-start rounded-lg py-2.5">
-                            <span className="flex flex-col gap-0.5"><span>Queue</span><span className="text-xs font-normal text-muted-foreground">Send after the current task finishes</span></span>
-                          </DropdownMenuRadioItem>
-                        </DropdownMenuRadioGroup>
-                        <p className="px-3 pb-2 pt-1 text-[11px] leading-relaxed text-muted-foreground">Enter uses this choice. Cmd/Ctrl+Shift+Enter uses the other.</p>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
                     {canSend ? (
                       <button
                         type="button"
                         aria-label={followUpMode === "queue" ? "Queue follow-up" : "Steer current task"}
                         disabled={props.disabled || props.submissionPreparing || props.attachmentsUploading}
                         onClick={() => handleEditorSubmit({ queue: false })}
-                        title={followUpMode === "queue" ? "Send after the current task finishes" : "Send guidance to the current task"}
-                        className="rounded-full border border-gray-6 px-3 py-1.5 text-xs text-gray-11 hover:bg-gray-3 disabled:opacity-50"
+                        title={`${followUpMode === "queue" ? "Send when Sofia finishes" : "Send now, while Sofia works"} (Enter). ${followUpMode === "queue" ? "Send now" : "Send when it finishes"}: Cmd/Ctrl+Shift+Enter`}
+                        className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-[var(--dls-accent)] text-[var(--dls-accent-fg)] transition-colors hover:bg-[var(--dls-accent-hover)] disabled:opacity-50"
                       >
-                        {followUpMode === "queue" ? "Queue" : "Steer"}
+                        <ArrowUp size={15} aria-hidden="true" />
                       </button>
                     ) : null}
                   </>
@@ -1844,7 +1816,7 @@ export function ReactSessionComposer(props: ComposerProps) {
                         ? props.submissionLabel ?? "Preparing connected service tools…"
                         : t("composer.run_task")
                   }
-                  className={`inline-flex h-9 max-h-9 w-9 shrink-0 items-center justify-center rounded-full transition-colors ${
+                  className={`inline-flex h-7 max-h-7 w-7 shrink-0 items-center justify-center rounded-full transition-colors ${
                     props.busy
                       ? "bg-[var(--dls-accent)] text-[var(--dls-accent-fg)] hover:bg-[var(--dls-accent-hover)]"
                       : !canSend || props.disabled || props.submissionPreparing

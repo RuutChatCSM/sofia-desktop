@@ -85,31 +85,11 @@ export type BrowserZoom =
  */
 export type BrowserPresentationMode = "hidden" | "peek" | "docked" | "expanded";
 
-/**
- * The floating preview's hover chrome.
- *
- * The card is a native page under a native shield, so its title, status and
- * control strip cannot be React. The renderer that owns tab state publishes
- * this descriptor instead, and the shield draws it on hover.
- */
-export type BrowserPeekChrome = {
-  title: string;
-  favicon: string | null;
-  /** The agent currently holds a lease on this page. */
-  browsing: boolean;
-  tabCount: number;
-  loading: boolean;
-  dark: boolean;
-  /** The surface colour painted into the card's native corners. */
-  frameColor: string;
-  radius: number;
-};
-
 /** The native dock's three presentations. */
 export type BrowserSessionDockSize = "panel" | "bar" | "bubble";
 
 export type BrowserSessionDockLayout = {
-  corner: "bottom-right" | "bottom-left" | "top-right";
+  corner: "bottom-right" | "bottom-left" | "top-right" | "top-left";
   size: BrowserSessionDockSize;
 };
 
@@ -122,7 +102,8 @@ export type BrowserSessionDockTarget = {
 
 /** Pointer motion on the preview, relative to where the drag started. */
 export type BrowserPeekPointer = {
-  phase: "down" | "move" | "up" | "cancel";
+  /** `hide` is the close button, not a gesture. */
+  phase: "down" | "move" | "up" | "cancel" | "hide";
   dx: number;
   dy: number;
 };

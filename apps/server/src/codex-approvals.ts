@@ -27,25 +27,35 @@ export function bridgeCodexApprovals(
   workspaceId: string,
 ): () => void {
   return manager.on((event) => {
+    if (event.type === "turn.completed") approvals.withdraw(event.sessionId);
     if (event.type !== "approval.requested") return;
     const method = (event as { method?: string }).method;
     if (!method || !APPROVAL_METHODS.has(method)) return;
     const requestId = (event as { requestId?: string | number }).requestId;
     if (requestId === undefined) return;
     const { summary, action } = approvalSummary(event.params);
-    const params = event.params as { permissions?: Record<string, unknown> } | null;
+    const params = event.params as { permissions?: Record<string, unknown>; command?: string | null; reason?: string | null } | null;
     const permissions = params?.permissions;
+    const command = params?.command?.trim();
+    const reason = params?.reason?.trim();
+    const parentSessionId = event.sessionId ? manager.getSession?.(event.sessionId)?.parentSessionId : undefined;
     // Fire-and-forget; the ApprovalService resolves when the user responds.
     approvals
-      .requestApproval({
+      .requestTaskApproval({
         workspaceId,
         action,
         summary: permissions ? `${summary}\n${JSON.stringify(permissions, null, 2)}` : summary,
         paths: [],
+        ...(command ? { command } : {}),
+        ...(reason ? { reason } : {}),
+        // Widening a task's own permissions stays a decision made each time.
+        canRemember: !permissions,
+        ...(event.sessionId ? { sessionId: event.sessionId } : {}),
+        ...(parentSessionId ? { parentSessionId } : {}),
         actor: { type: "host" },
       })
       .then((result) => {
-        manager.respondApproval(requestId, result.allowed ? "Accept" : "Decline", method, permissions);
+        manager.respondApproval(requestId, result.allowed ? result.remember ? "AcceptForSession" : "Accept" : "Decline", method, permissions);
       })
       .catch(() => {
         manager.respondApproval(requestId, "Decline", method);

@@ -16,7 +16,7 @@ function isMode(value: string): value is ApprovalMode {
 }
 
 const TRIGGER_BASE =
-  "inline-flex min-h-9 items-center gap-1.5 rounded-lg px-2 text-xs transition-colors hover:bg-dls-hover focus-visible:ring-2 focus-visible:ring-dls-accent";
+  "inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-[13px] transition-colors hover:bg-dls-hover focus-visible:ring-2 focus-visible:ring-dls-accent";
 
 /**
  * Full access is the one mode that can touch anything, so the composer chip says
@@ -64,10 +64,12 @@ export function ApprovalModeSelector({ client }: { client: CodexSessionClient | 
       data-approval-mode={mode ?? "unknown"}
       className={approvalModeTriggerClass(mode)}
       aria-label="Task permissions"
+      title={MODES.find((entry) => entry.mode === mode)?.title}
     >
       {busy ? <LoaderCircle className="size-3.5 motion-safe:animate-spin" /> : <Shield className="size-3.5" />}
-      {MODES.find((entry) => entry.mode === mode)?.title ?? "Permissions"}
-      <ChevronDown className="size-3" />
+      {/* In a narrow composer the shield alone carries the mode; its colour and label still say which. */}
+      <span className="truncate @max-[30rem]/composer:sr-only">{MODES.find((entry) => entry.mode === mode)?.title ?? "Permissions"}</span>
+      <ChevronDown className="size-3 @max-[30rem]/composer:hidden" />
     </PopoverTrigger>
     <PopoverContent side="top" align="end" className="w-80 max-w-[calc(100vw-2rem)] gap-2 rounded-2xl p-2">
       <PopoverTitle className="px-2 pt-2 text-sm">Task permissions</PopoverTitle>

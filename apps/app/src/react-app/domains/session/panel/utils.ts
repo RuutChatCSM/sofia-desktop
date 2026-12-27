@@ -140,25 +140,70 @@ const NATIVE_BROWSER_OCCLUDER_SELECTOR = [
   '[data-slot="popover-content"]',
 ].join(", ");
 
+/** Dialogs that dim the whole window. A popover is a "dialog" to assistive tech too, but covers only itself. */
+const DIMMING_SELECTOR = '[data-slot$="dialog-content"], [data-slot="command-dialog-popup"], [data-slot="sheet-content"]';
+
+type Box = Pick<DOMRect, "left" | "right" | "top" | "bottom">;
+
+function boxesCross(a: Box, b: Box): boolean {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+}
+
+/**
+ * Whether something on screen needs the space the native page is drawn in.
+ * A menu, popover or question elsewhere leaves the page alone.
+ */
 export function hasNativeBrowserOccluder(canvas?: HTMLElement | null) {
   const canvasBounds = canvas?.getBoundingClientRect();
-  const overlays = document.querySelectorAll(NATIVE_BROWSER_OCCLUDER_SELECTOR);
-  for (const overlay of overlays) {
-    if (!(overlay instanceof HTMLElement)) {
-      continue;
-    }
-
+  for (const overlay of document.querySelectorAll(NATIVE_BROWSER_OCCLUDER_SELECTOR)) {
+    if (!(overlay instanceof HTMLElement)) continue;
     if (overlay.offsetParent === null && overlay.getClientRects().length === 0) continue;
-    // Dialog backdrops dim the whole window, even when the dialog body is not
-    // directly above the browser. Menus and popovers only need to displace the
-    // native page when their visible bounds actually cross the page canvas.
-    if (overlay.matches('[role="dialog"], [role="alertdialog"]')) return true;
-    if (!canvasBounds) return true;
-    const bounds = overlay.getBoundingClientRect();
-    if (
-      bounds.left < canvasBounds.right && bounds.right > canvasBounds.left &&
-      bounds.top < canvasBounds.bottom && bounds.bottom > canvasBounds.top
-    ) return true;
+    if (!canvasBounds || overlay.matches(DIMMING_SELECTOR)) return true;
+    if (boxesCross(overlay.getBoundingClientRect(), canvasBounds)) return true;
   }
   return false;
+}
+
+/**
+ * A picture of the page to stand in its place while the live one steps aside,
+ * so opening a menu over it never leaves an empty box. Null when there is none.
+ */
+async function captureNativePage(tabId: string): Promise<string | null> {
+  const capture = getElectronBrowser()?.annotationCapture;
+  if (!capture) return null;
+  // A page too busy to answer must not hold the menu up.
+  return await Promise.race([
+    capture(tabId).catch(() => null),
+    new Promise<null>((resolve) => { setTimeout(() => resolve(null), 200); }),
+  ]);
+}
+
+/**
+ * Swaps the live page for its picture while something is drawn over it, and
+ * back. The page is hidden only once the picture is up, and the picture leaves
+ * only once the page is back, so neither change shows a gap.
+ */
+export function createPageStandIn(tabId: () => string, setImage: (image: string | null) => void) {
+  let turn = 0;
+  let covered = false;
+  return {
+    get covered() { return covered; },
+    cover(hidePage: () => void) {
+      if (covered) return;
+      covered = true;
+      const mine = ++turn;
+      void captureNativePage(tabId()).then((image) => {
+        if (mine !== turn) return;
+        setImage(image);
+        requestAnimationFrame(() => requestAnimationFrame(() => { if (mine === turn) hidePage(); }));
+      });
+    },
+    uncover() {
+      if (!covered) return;
+      covered = false;
+      const mine = ++turn;
+      setTimeout(() => { if (mine === turn) setImage(null); }, 120);
+    },
+    dispose() { turn += 1; },
+  };
 }

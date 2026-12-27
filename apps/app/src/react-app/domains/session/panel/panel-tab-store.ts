@@ -19,7 +19,7 @@ import {
 export const PERSISTED_PANEL_TAB_STORE_KEY = "sofia:panel-tabs:v2";
 export const LEGACY_PANEL_TAB_STORE_KEY = "sofia:panel-tabs:v1";
 
-export type PanelTabType = "artifact" | "browser" | "changes" | "start" | "files" | "outputs" | "sources" | "source-image" | "subagents";
+export type PanelTabType = "artifact" | "browser" | "changes" | "start" | "files" | "outputs" | "sources" | "source-image" | "subagents" | "terminal";
 
 export type { BrowserPanelTab } from "../../../../app/lib/desktop-types";
 import type {
@@ -62,7 +62,7 @@ export type ChangesPanelTab = {
 
 export type SourceImagePanelTab = { id: string; type: "source-image"; label: string; src: string };
 
-export type PanelTab = BrowserPanelTab | ArtifactPanelTab | ChangesPanelTab | SourceImagePanelTab | { id: string; type: "start" | "files" | "outputs" | "sources" | "subagents"; label: string; path?: string };
+export type PanelTab = BrowserPanelTab | ArtifactPanelTab | ChangesPanelTab | SourceImagePanelTab | { id: string; type: "start" | "files" | "outputs" | "sources" | "subagents" | "terminal"; label: string; path?: string };
 
 export type SessionPanelState = {
   tabs: PanelTab[];
@@ -338,7 +338,7 @@ function restorePanelTab(value: unknown): PanelTab | null {
     case "source-image":
       return descriptorString(value.src) && /^(https?:|file:|\/)/i.test(value.src)
         ? { ...identity, type: "source-image", src: value.src } : null;
-    case "start": case "files": case "outputs": case "sources": case "subagents":
+    case "start": case "files": case "outputs": case "sources": case "subagents": case "terminal":
       return { ...identity, type: value.type,
         ...(descriptorString(value.path) ? { path: value.path } : {}) };
     default: return null;

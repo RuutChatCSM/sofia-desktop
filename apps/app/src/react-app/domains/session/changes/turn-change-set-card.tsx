@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
 import * as React from "react";
-import { ChevronRight, FileDiff } from "lucide-react";
+import { ChevronRight, FileText } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -64,7 +64,8 @@ export function TurnChangeSetCard({
   const attributed = isAttributed(changeSet);
   const trusted = totals.countsKnown && attributed;
   const hasTextualChange = trusted && (totals.additions > 0 || totals.deletions > 0);
-  const binaryOnly = trusted && !hasTextualChange;
+  // Zero counts alone do not mean binary: a new text file outside git has none either.
+  const binaryOnly = trusted && !hasTextualChange && entries.every(({ file }) => file.status === "binary");
   const visible = entries.slice(0, maxVisibleFiles);
   const hidden = entries.length - visible.length;
 
@@ -74,36 +75,33 @@ export function TurnChangeSetCard({
     <div
       data-turn-changeset={changeSet.id}
       data-changeset-source={changeSet.source}
-      className="my-2 w-full overflow-hidden rounded-xl border border-border/70 bg-muted/30"
+      className="my-2 w-full overflow-hidden rounded-[10px] border border-border"
     >
-      <div className="flex items-center gap-3 px-3 py-2">
-        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg border border-border/70 bg-background/60">
-          <FileDiff className="size-3.5 text-muted-foreground" aria-hidden="true" />
-        </span>
-        <div className="min-w-0 flex-1">
+      <div className="flex items-center gap-1 py-1 pe-1 ps-3">
+        <div className="flex min-h-7 min-w-0 flex-1 flex-wrap items-center gap-x-2.5">
           <div className="truncate text-[13px] font-medium text-foreground">{changeSetTitle(changeSet)}</div>
           {hasTextualChange ? (
-            <div className="mt-0.5 flex items-center gap-2 text-[11px] tabular-nums text-muted-foreground">
-              <span className="text-emerald-11">+{totals.additions}</span>
-              <span className="text-red-11">−{totals.deletions}</span>
+            <div className="flex items-center gap-1.5 text-xs tabular-nums text-muted-foreground">
+              {totals.additions > 0 ? <span className="text-studio-success">+{totals.additions}</span> : null}
+              {totals.deletions > 0 ? <span className="text-studio-danger">−{totals.deletions}</span> : null}
             </div>
           ) : binaryOnly ? (
             // A repository-backed set whose only changes are binary has counts,
             // but "+0 −0" would read exactly like nothing happened.
-            <div data-changeset-binary-only className="mt-0.5 text-[10px] text-muted-foreground/60">
+            <div data-changeset-binary-only className="text-xs text-studio-faint">
               Binary changes only
             </div>
           ) : !attributed ? (
             // No baseline was captured, so this is the repository's current
             // state, not the turn's delta. Say so rather than implying the
             // numbers are Sofia's work.
-            <div data-changeset-unattributed className="mt-0.5 text-[10px] text-muted-foreground/60">
+            <div data-changeset-unattributed className="text-xs text-studio-faint">
               Current working-tree changes shown. Turn attribution unavailable.
             </div>
           ) : (
             // Absent counts must not read as "no changes": a hint-sourced set
             // knows which files were touched and nothing about their size.
-            <div data-changeset-unmeasured className="mt-0.5 text-[10px] text-muted-foreground/60">
+            <div data-changeset-unmeasured className="text-xs text-studio-faint">
               Change details weren&rsquo;t recorded for this turn.
             </div>
           )}
@@ -117,7 +115,7 @@ export function TurnChangeSetCard({
             touched-file list, and a Review button that opens an empty pane is a
             dead end. */}
         {onReview && trusted && changeSet.source === "git" ? (
-          <Button variant="outline" size="sm" onClick={() => onReview(changeSet.id)}>
+          <Button variant="ghost" size="sm" onClick={() => onReview(changeSet.id)}>
             Review
           </Button>
         ) : null}
@@ -138,7 +136,7 @@ export function TurnChangeSetCard({
       </div>
       {hidden > 0 ? (
         <Collapsible>
-          <CollapsibleTrigger className="group flex w-full cursor-pointer items-center gap-1 border-t border-border/70 px-3 py-1.5 text-left text-[11px] text-muted-foreground transition-colors hover:text-foreground">
+          <CollapsibleTrigger className="group flex w-full cursor-pointer items-center gap-1 border-t border-border/70 px-3 py-1.5 text-left text-xs text-muted-foreground transition-colors hover:text-foreground">
             Show {hidden} more
             <ChevronRight aria-hidden="true" className="size-3 transition-transform group-data-panel-open:rotate-90" />
           </CollapsibleTrigger>
@@ -162,13 +160,12 @@ export function TurnChangeSetCard({
   );
 }
 
-/** `+` added, `−` removed, `→` renamed, `~` changed, `▣` binary — as in a diff stat. */
+/** `+` added, `−` removed, `→` renamed, `▣` binary; a plain edit gets a file icon. */
 function statusMarker(status: ChangeStatus): string {
   if (status === "added") return "+";
   if (status === "deleted") return "−";
   if (status === "renamed") return "→";
-  if (status === "binary") return "▣";
-  return "~";
+  return "▣";
 }
 
 function FileChangeRow({
@@ -198,44 +195,44 @@ function FileChangeRow({
   const label = file.status === "renamed" ? fileChangeLabel(file) : root && file.path.startsWith(root.replace(/\/$/, "") + "/") ? file.path.slice(root.replace(/\/$/, "").length + 1) : file.path;
   return (
     <HoverCard>
-    <HoverCardTrigger delay={800} render={<div data-file-change={file.path} className="flex items-center gap-3 px-3 py-1" />}>
+    <HoverCardTrigger delay={800} render={<div data-file-change={file.path} className="flex min-h-7 items-center gap-2.5 px-3" />}>
       <span
         aria-hidden="true"
         className={cn(
-          "w-3 shrink-0 text-center font-mono text-[10px]",
-          file.status === "added" && "text-emerald-11",
-          file.status === "deleted" && "text-red-11",
+          "flex w-3.5 shrink-0 items-center justify-center font-mono text-xs",
+          file.status === "added" && "text-studio-success",
+          file.status === "deleted" && "text-studio-danger",
           file.status === "renamed" && "text-amber-11",
           (file.status === "modified" || file.status === "binary") && "text-muted-foreground/70",
         )}
       >
-        {statusMarker(file.status)}
+        {file.status === "modified" ? <FileText className="size-3.5" /> : statusMarker(file.status)}
       </span>
       {onReviewFile || onOpenFile ? (
         <button
           type="button"
           onClick={() => (onReviewFile ? onReviewFile() : onOpenFile?.(file.path))}
           title={file.path}
-          className="min-w-0 flex-1 cursor-pointer truncate text-left font-mono text-[11px] text-foreground/90 transition-colors hover:text-foreground"
+          className="min-w-0 flex-1 cursor-pointer truncate text-left font-mono text-xs text-foreground/90 transition-colors hover:text-foreground"
         >
           {label}
         </button>
       ) : (
-        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-foreground/90" title={file.path}>
+        <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground/90" title={file.path}>
           {repository ? <span className="text-muted-foreground/60">{repository}/</span> : null}
           {label}
         </span>
       )}
-      {note ? <span className="shrink-0 text-[10px] uppercase tracking-wide text-muted-foreground/70">{note}</span> : null}
+      {note ? <span className="shrink-0 text-xs text-studio-faint">{note}</span> : null}
       {showCounts ? (
-        <span className="flex shrink-0 items-center gap-2 tabular-nums text-[11px]">
-          <span className="text-emerald-11">+{file.additions}</span>
-          <span className="text-red-11">−{file.deletions}</span>
+        <span className="flex shrink-0 items-center gap-2 text-xs tabular-nums">
+          {file.additions ? <span className="text-studio-success">+{file.additions}</span> : null}
+          {file.deletions ? <span className="text-studio-danger">−{file.deletions}</span> : null}
         </span>
       ) : null}
       {showTurnAttribution && !file.attributedToTurn ? (
         // Pre-existing work the turn did not make: never part of Undo.
-        <span className={cn("shrink-0 text-[10px] uppercase tracking-wide text-muted-foreground/70")}>Not from Sofia</span>
+        <span className={cn("shrink-0 text-xs text-studio-faint")}>Not from Sofia</span>
       ) : null}
     </HoverCardTrigger>
     {file.recordedPatch ? <HoverCardContent className="w-[min(48rem,90vw)] overflow-hidden rounded-xl border border-border bg-popover p-0 shadow-2xl" align="center" side="top" sideOffset={0}>

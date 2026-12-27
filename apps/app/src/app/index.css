@@ -2,6 +2,7 @@
 
 @import "../styles/colors.css";
 @import "../styles/tailwind-theme.css";
+@import "../styles/studio.css";
 
 @import "tw-animate-css";
 
@@ -42,6 +43,12 @@
 @utility titlebar-drag {
   app-region: drag;
   user-select: none;
+
+  /* The window takes every click in a drag area, so controls must opt out. */
+  & :is(button, a, input, select, textarea, [role="button"], [role="combobox"]) {
+    app-region: no-drag;
+    -webkit-app-region: no-drag;
+  }
 }
 
 @utility titlebar-no-drag {
@@ -188,6 +195,7 @@ html {
 body {
   margin: 0;
   font-family:
+    "Geist Variable",
     -apple-system,
     BlinkMacSystemFont,
     system-ui,
@@ -607,8 +615,8 @@ select:disabled {
 }
 
 @theme inline {
-  --font-sans: -apple-system, BlinkMacSystemFont, system-ui, ui-sans-serif, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-heading: -apple-system, BlinkMacSystemFont, system-ui, ui-sans-serif, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-sans: "Geist Variable", -apple-system, BlinkMacSystemFont, system-ui, ui-sans-serif, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-heading: "Geist Variable", -apple-system, BlinkMacSystemFont, system-ui, ui-sans-serif, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --text-sm: 0.8125rem;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -699,6 +707,53 @@ select:disabled {
 }
 .sofia-orbit[data-tone="thinking"] { --orbit-color: #8b7cf6; }
 .sofia-orbit[data-tone="warning"] { --orbit-color: #d4a72c; }
+/* Dictation: a breathing record dot and a five-bar meter driven by
+   --dictation-level (0..1), written by the recorder without re-rendering. */
+.sofia-dictation-dot {
+  width: 7px; height: 7px; flex-shrink: 0; border-radius: 50%;
+  background: currentColor;
+}
+.sofia-dictation-meter {
+  --dictation-level: 0;
+  display: inline-flex; align-items: center; gap: 2px; height: 14px;
+}
+.sofia-dictation-meter > span {
+  width: 2.5px; border-radius: 999px; background: currentColor;
+  height: calc(3px + 11px * var(--bar-weight, 1) * var(--dictation-level));
+  transition: height 80ms linear;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sofia-dictation-dot { animation: sofia-dictation-pulse 1.2s ease-in-out infinite; }
+  @keyframes sofia-dictation-pulse { 50% { opacity: .35; } }
+}
+/* Thinking range in the composer: a filled track up to the chosen level. */
+.sofia-thinking-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 18px;
+  background: transparent;
+  cursor: pointer;
+}
+.sofia-thinking-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--sofia-blue) var(--thinking-fill, 0%), var(--dls-border) var(--thinking-fill, 0%));
+}
+.sofia-thinking-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: var(--dls-canvas, #fff);
+  border: 2px solid var(--sofia-blue);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
+  transition: transform 120ms ease;
+}
+.sofia-thinking-range:active::-webkit-slider-thumb { transform: scale(1.12); }
+.sofia-thinking-range:focus-visible { outline: none; }
+.sofia-thinking-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgb(49 95 211 / 0.3); }
 /* The dock's composer is the same component at a tighter density. Keep the
    hit targets honest; only the control chrome shrinks. */
 [data-composer-compact] [data-composer-action-row] button,
@@ -737,29 +792,20 @@ select:disabled {
   .sofia-followup-button { padding-inline: 10px; }
 }
 
-/* Shipped ChatGPT summary panel: neutral secondary labels and elevated surface. */
+/* Outputs and Sources: the same raised surface as any other card. */
 .session-resources-card {
-  --summary-secondary: #5d5d5d;
-  --summary-tertiary: #8f8f8f;
-  --summary-border: rgb(0 0 0 / 8%);
-  background: #f9f9f9;
-  border-color: var(--summary-border);
+  --summary-secondary: var(--studio-muted);
+  --summary-tertiary: var(--studio-faint);
+  --summary-border: var(--studio-line);
+  background: var(--studio-input);
+  border-color: var(--studio-line-strong);
+  border-radius: 10px;
   color: var(--summary-secondary);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 13px;
-  font-weight: 400;
   line-height: 20px;
   gap: 14px;
-  padding-top: 12px;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 5%);
-  padding-bottom: 14px;
-}
-[data-theme="dark"] .session-resources-card {
-  --summary-secondary: #9b9b9b;
-  --summary-tertiary: #707070;
-  --summary-border: rgb(255 255 255 / 7%);
-  background: #2a2b2bd6;
-  border: none;
+  padding-top: 10px;
+  padding-bottom: 12px;
 }
 .session-resources-card h2,
 .session-resources-card h3,

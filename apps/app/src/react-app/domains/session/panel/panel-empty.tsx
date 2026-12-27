@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
 import * as React from "react";
-import { ArrowLeft, ArrowRight, FileText, Globe, Mic2, Puzzle } from "lucide-react";
+import { ArrowLeft, ArrowRight, FileText, Globe, Mic2, Puzzle, SquareTerminal } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -11,6 +11,7 @@ export type PanelEmptyActions = {
   onSelectRecent?: (id: string) => void;
   onOpenFiles?: () => void;
   onOpenBrowser?: () => void;
+  onOpenTerminal?: () => void;
   onOpenExtensions?: () => void;
   onOpenVoice?: () => void;
 };
@@ -22,7 +23,7 @@ export function handlePanelEscape(key: string, onClose: () => void) {
 }
 
 type PanelDestination = {
-  id: "browser" | "files" | "extensions" | "voice";
+  id: "browser" | "files" | "terminal" | "extensions" | "voice";
   label: string;
   description: string;
   icon: React.ReactNode;
@@ -53,6 +54,16 @@ export function getPanelDestinations(
     activate: onOpenFiles,
   });
 
+  if (actions.onOpenTerminal) {
+    destinations.push({
+      id: "terminal",
+      label: "Terminal",
+      description: "Run commands in this project.",
+      icon: <SquareTerminal aria-hidden="true" />,
+      activate: actions.onOpenTerminal,
+    });
+  }
+
   if (actions.onOpenExtensions) {
     destinations.push({
       id: "extensions",
@@ -76,7 +87,7 @@ export function getPanelDestinations(
   return destinations;
 }
 
-export function PanelEmpty({ onNavigate, recentPages = [], onSelectRecent, onOpenFiles, onOpenBrowser, onOpenExtensions, onOpenVoice }: PanelEmptyActions) {
+export function PanelEmpty({ onNavigate, recentPages = [], onSelectRecent, onOpenFiles, onOpenBrowser, onOpenTerminal, onOpenExtensions, onOpenVoice }: PanelEmptyActions) {
   const [address, setAddress] = React.useState("");
   const [destination, setDestination] = React.useState<"chooser" | "files">("chooser");
 
@@ -106,7 +117,7 @@ export function PanelEmpty({ onNavigate, recentPages = [], onSelectRecent, onOpe
   }
 
   const destinations = getPanelDestinations(
-    { onOpenBrowser, onOpenExtensions, onOpenVoice },
+    { onOpenBrowser, onOpenTerminal, onOpenExtensions, onOpenVoice },
     onOpenFiles ?? (() => setDestination("files")),
   );
 

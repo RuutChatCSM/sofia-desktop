@@ -1,3 +1,4 @@
+import type { PullRequest, RepositoryState } from "./codex-session";
 import type { Message, Part, Session, Todo } from "@/app/lib/engine-types";
 import type { ProviderWireApi } from "@/app/utils/providers";
 import {
@@ -301,6 +302,9 @@ export type SofiaLegacyConfigSweepState = {
 };
 
 /** One engine feature flag as Settings renders it. Mirrors the server registry. */
+/** When Sofia uses subagents: when it sees fit, only on request, or never. */
+export type DelegationMode = "auto" | "asked" | "off";
+
 export type EngineFeatureInfo = {
   key: string;
   label: string;
@@ -1573,6 +1577,10 @@ export function createSofiaServerClient(options: { baseUrl: string; token?: stri
       requestJson<{ ok: boolean; items: Array<{ turnId: string; item: Record<string, unknown> }> }>(baseUrl,
         `/workspace/${encodeURIComponent(workspaceId)}/codex/sessions/${encodeURIComponent(parentSessionId)}/subagents/${encodeURIComponent(threadId)}/items`,
         { token, hostToken, timeoutMs: timeouts.config }),
+    stopCodexSubagent: (workspaceId: string, parentSessionId: string, threadId: string) =>
+      requestJson<{ ok: boolean }>(baseUrl,
+        `/workspace/${encodeURIComponent(workspaceId)}/codex/sessions/${encodeURIComponent(parentSessionId)}/subagents/${encodeURIComponent(threadId)}/stop`,
+        { token, hostToken, method: "POST", body: {}, timeoutMs: timeouts.config }),
     listWorkspaces: () => requestJson<SofiaWorkspaceList>(baseUrl, "/workspaces", { token, hostToken, timeoutMs: timeouts.listWorkspaces }),
     createLocalWorkspace: (payload: { folderPath: string; name: string; preset: string }) =>
       requestJson<WorkspaceList>(baseUrl, "/workspaces/local", {
@@ -1820,6 +1828,10 @@ export function createSofiaServerClient(options: { baseUrl: string; token?: stri
         token,
         timeoutMs: timeouts.config,
       }),
+    getDelegation: () =>
+      requestJson<{ mode: DelegationMode }>(baseUrl, "/delegation", { token, timeoutMs: timeouts.config }),
+    setDelegation: (mode: DelegationMode) =>
+      requestJson<{ mode: DelegationMode }>(baseUrl, "/delegation", { token, hostToken, method: "PATCH", body: { mode }, timeoutMs: timeouts.config }),
     patchEngineFeatures: (engineFeatures: Record<string, boolean>) =>
       requestJson<{ ok: boolean; changed: boolean; features: EngineFeatureInfo[]; reload: string }>(
         baseUrl,
@@ -2268,6 +2280,13 @@ export function createSofiaServerClient(options: { baseUrl: string; token?: stri
         { token, hostToken, timeoutMs: timeouts.binary },
       ),
 
+    /** Branch, uncommitted files and unpushed commits, per repository. */
+    listPullRequests: () =>
+      requestJson<{ ok: boolean; pullRequests: PullRequest[] }>(baseUrl, "/pull-requests", { token, hostToken, timeoutMs: 30_000 }),
+
+    projectState: (workspaceId: string) =>
+      requestJson<{ ok: boolean; repositories: RepositoryState[] }>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/project-state`, { token, hostToken }),
+
     listWorkspaceEntries: async (workspaceId: string, path = "") => {
       const result = await requestJson<{ items: Array<{ path: string; kind: "file" | "dir" }> }>(baseUrl,
         `/workspace/${encodeURIComponent(workspaceId)}/files/directory?path=${encodeURIComponent(path)}`, { token, hostToken });
@@ -2508,6 +2527,16 @@ export function createSofiaServerClient(options: { baseUrl: string; token?: stri
         hostToken,
         method: "DELETE",
         timeoutMs: timeouts.config,
+      }),
+
+    /** Composer dictation: one recorded clip (base64) becomes draft text. */
+    transcribeVoice: (payload: { audio: string; mimeType: string; language?: string; prompt?: string }) =>
+      requestJson<{ ok: true; text: string; model: string }>(baseUrl, "/voice/transcribe", {
+        token,
+        hostToken,
+        method: "POST",
+        body: payload,
+        timeoutMs: 90_000,
       }),
 
     createVoiceRealtimeSession: (payload?: { model?: string; sessionContext?: string }) =>

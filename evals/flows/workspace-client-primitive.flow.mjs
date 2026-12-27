@@ -170,7 +170,7 @@ export default {
           },
           screenshot: {
             name: "workspace-session-surface-connected",
-            requireText: ["Search sessions", "Add workspace"],
+            requireText: ["New task", "Add workspace"],
             rejectText: ["Something went wrong"],
           },
         });

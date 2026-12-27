@@ -79,6 +79,7 @@ import {
 import { serve, type ServeResult } from "./serve-node.js";
 import { serveStaticUi } from "./static-ui.js";
 import { externalFetch, loopbackFetch } from "./server-fetch.js";
+import { readVoiceDictationInput, transcribeVoiceDictation, transcribeWithSofiaCloud, VOICE_DICTATION_SETUP_MESSAGE } from "./voice-transcribe.js";
 import { registerCoreRoutes } from "./routes/core.js";
 import { registerFileRoutes } from "./routes/files.js";
 import { registerOperationRoutes } from "./routes/operations.js";
@@ -144,7 +145,8 @@ import { buildSofiaRuntimeConfigObject } from "./sofia-runtime-config.js";
 import { readLegacyConfigSweepState } from "./legacy-config-sweep.js";
 import { findManagedEngineWorkspace } from "./workspaces.js";
 import { CloudProviderSync, parseCloudProviderDenSession } from "./cloud-provider-sync.js";
-import { engineFeatureCatalog, isKnownEngineFeatureKey, sanitizeEngineFeatureOverrides } from "./engine-features.js";
+import { DELEGATION_MODES, isDelegationMode } from "./delegation.js";
+import { resolveEngineFeatureEnabled, engineFeatureCatalog, isKnownEngineFeatureKey, sanitizeEngineFeatureOverrides } from "./engine-features.js";
 import pkg from "../package.json" with { type: "json" };
 import constants from "../../../constants.json" with { type: "json" };
 
@@ -710,6 +712,23 @@ async function createDirectOpenAiVoiceSession(apiKey: string, input: unknown) {
     transcriptionModel: SOFIA_VOICE_TRANSCRIPTION_MODEL,
     tools: SOFIA_VOICE_REALTIME_TOOLS.map((tool) => tool.name),
   };
+}
+
+/**
+ * Composer dictation follows Voice Mode's key policy: a signed-in Sofia Cloud
+ * plan first (no key of the user's own needed), then the user's own OpenAI key.
+ */
+async function transcribeComposerDictation(env: EnvService, input: unknown) {
+  // Validate once up front so a bad clip never costs a cloud round trip.
+  readVoiceDictationInput(input);
+  const managed = await resolveSofiaModelsVoiceConfig(env);
+  if (managed) {
+    const cloud = await transcribeWithSofiaCloud({ config: managed, body: input as Record<string, unknown>, fetchImpl: externalFetch });
+    if (cloud) return cloud;
+  }
+  const apiKey = await resolveOpenAiRealtimeApiKey(env);
+  if (!apiKey) throw new ApiError(400, "voice_setup_required", VOICE_DICTATION_SETUP_MESSAGE);
+  return transcribeVoiceDictation({ apiKey, clip: readVoiceDictationInput(input), fetchImpl: externalFetch });
 }
 
 const reloadBaselineRefreshers = new WeakMap<
@@ -1581,6 +1600,7 @@ function createRoutes(
     serializeWorkspace,
     resolveDevLogPath,
     createOpenAiRealtimeVoiceSession,
+    transcribeComposerDictation,
   });
 
   registerWorkspaceRoutes({
@@ -2177,6 +2197,27 @@ function createRoutes(
   addRoute(routes, "GET", "/engine-features", "client", async () => {
     const runtime = await readGlobalRuntimeWorkspaceEngineConfig(config);
     return jsonResponse({ features: engineFeatureCatalog(runtimeEngineFeatureOverrides(runtime)) });
+  });
+
+  const delegationMode = (runtime: Awaited<ReturnType<typeof readGlobalRuntimeWorkspaceEngineConfig>>) =>
+    !resolveEngineFeatureEnabled("multi_agent_v2", runtimeEngineFeatureOverrides(runtime)) ? "off"
+      : runtime.delegation === "asked" ? "asked" : "auto";
+
+  addRoute(routes, "GET", "/delegation", "client", async () =>
+    jsonResponse({ mode: delegationMode(await readGlobalRuntimeWorkspaceEngineConfig(config)) }));
+
+  addRoute(routes, "PATCH", "/delegation", "host-token", async (ctx) => {
+    ensureWritable(config);
+    const { mode } = await readJsonBody(ctx.request);
+    if (!isDelegationMode(mode)) throw new ApiError(400, "invalid_payload", `mode must be one of: ${DELEGATION_MODES.join(", ")}`);
+    const result = await writeGlobalRuntimeWorkspaceEngineConfig(config, (current) => ({
+      ...current,
+      // "Off" keeps the last choice, so turning subagents back on restores it.
+      ...(mode === "off" ? {} : { delegation: mode }),
+      engine_features: { ...runtimeEngineFeatureOverrides(current), multi_agent_v2: mode !== "off" },
+    }));
+    if (result.changed) await reloadWorkspaceEngineEngine(config, resolveEngineRuntimeWorkspace(config), engineMcpServerState);
+    return jsonResponse({ mode: delegationMode(result.config) });
   });
 
   addRoute(routes, "PATCH", "/engine-features", "host-token", async (ctx) => {

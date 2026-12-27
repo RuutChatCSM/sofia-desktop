@@ -303,7 +303,7 @@ export function AutomationEditor(props: AutomationEditorProps) {
       </div>
 
       <div className="rounded-xl border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
-        Den keeps the schedule and run history. Your signed-in desktop claims each occurrence and executes it with the selected model in its local Sofia runtime. If the desktop is unavailable before the claim deadline, the occurrence is recorded as missed.
+        Sofia Cloud keeps the schedule and run history. Your signed-in desktop claims each occurrence and executes it with the selected model in its local Sofia runtime. If the desktop is unavailable before the claim deadline, the occurrence is recorded as missed.
       </div>
 
       <div className="flex justify-end gap-2">

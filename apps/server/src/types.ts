@@ -79,6 +79,11 @@ export interface WorkspaceEngineConfigFile {
 export interface ApprovalConfig {
   mode: ApprovalMode;
   timeoutMs: number;
+  /**
+   * The task's own requests follow the saved "Task permissions" choice, even
+   * when `mode` lets this app's own actions through without asking.
+   */
+  followTaskPermissions?: boolean;
 }
 
 export type LocalManagedMcpVaultKeyProvider = () => Promise<Uint8Array>;
@@ -226,6 +231,16 @@ export interface ApprovalRequest {
   paths: string[];
   createdAt: number;
   actor: Actor;
+  /** The task that asked, when one did. */
+  sessionId?: string;
+  /** The task that started it, when a subagent asked. */
+  parentSessionId?: string;
+  /** The exact command, as the engine will run it. */
+  command?: string;
+  /** Why the agent says it needs this. */
+  reason?: string;
+  /** Whether the answer can also cover the same request for the rest of the task. */
+  canRemember?: boolean;
 }
 
 export interface AuditEntry {

@@ -179,7 +179,6 @@ contextBridge.exposeInMainWorld("__SOFIA_ELECTRON__", {
     listTabs() { return ipcRenderer.invoke("sofia:browser:listTabs"); },
     setViewport(tabId, viewport) { return ipcRenderer.invoke("sofia:browser:setViewport", tabId, viewport); },
     setPresentation(mode) { return ipcRenderer.invoke("sofia:browser:setPresentation", mode); },
-    setPeekChrome(chrome) { return ipcRenderer.invoke("sofia:browser:peekChrome", chrome); },
     /** The main renderer tells the native dock which session to render. */
     setSessionDockTarget(target) { return ipcRenderer.invoke("sofia:browser:sessionDockTarget", target); },
     /** Dock renderer controls: resize, drag, and return to the chat shell. */
@@ -193,6 +192,14 @@ contextBridge.exposeInMainWorld("__SOFIA_ELECTRON__", {
       const handler = (_event, layout) => callback(layout ?? { corner: "bottom-right", size: "panel" });
       ipcRenderer.on("sofia:browser:session-dock:layout-state", handler);
       return () => ipcRenderer.removeListener("sofia:browser:session-dock:layout-state", handler);
+    },
+    onSessionDockTarget(callback) {
+      const handler = (_event, target) => callback({
+        workspaceId: typeof target?.workspaceId === "string" ? target.workspaceId : "",
+        sessionId: typeof target?.sessionId === "string" ? target.sessionId : "",
+      });
+      ipcRenderer.on("sofia:browser:session-dock:target", handler);
+      return () => ipcRenderer.removeListener("sofia:browser:session-dock:target", handler);
     },
     onSessionDockTheme(callback) {
       const handler = (_event, theme) => callback(theme?.dark === true);
@@ -249,18 +256,6 @@ contextBridge.exposeInMainWorld("__SOFIA_ELECTRON__", {
       ipcRenderer.on("sofia:browser:tabs-closed", handler);
       return () => ipcRenderer.removeListener("sofia:browser:tabs-closed", handler);
     },
-    /** A human activated the read-only Peek surface (the agent's CDP input never does). */
-    onBrowserPeekActivated(callback) {
-      const handler = (_event, payload) => callback(payload?.intent);
-      ipcRenderer.on("sofia:browser:peek-activated", handler);
-      return () => ipcRenderer.removeListener("sofia:browser:peek-activated", handler);
-    },
-    /** A human dismissed the preview. The tab, page and agent are untouched. */
-    onBrowserPeekHidden(callback) {
-      const handler = () => callback();
-      ipcRenderer.on("sofia:browser:peek-hidden", handler);
-      return () => ipcRenderer.removeListener("sofia:browser:peek-hidden", handler);
-    },
     onBrowserPeekPointer(callback) {
       const handler = (_event, pointer) => callback(pointer);
       ipcRenderer.on("sofia:browser:peek-pointer", handler);
@@ -282,6 +277,7 @@ contextBridge.exposeInMainWorld("__SOFIA_ELECTRON__", {
     write(terminalId, data) { return ipcRenderer.invoke("sofia:terminal:write", terminalId, data); },
     resize(terminalId, cols, rows) { return ipcRenderer.invoke("sofia:terminal:resize", terminalId, cols, rows); },
     kill(terminalId) { return ipcRenderer.invoke("sofia:terminal:kill", terminalId); },
+    foreground(terminalId) { return ipcRenderer.invoke("sofia:terminal:foreground", terminalId); },
     onData(callback) {
       const handler = (_event, payload) => callback(payload);
       ipcRenderer.on("sofia:terminal:data", handler);

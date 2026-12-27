@@ -182,7 +182,25 @@ export const useSessionScrollStore = create<SessionScrollStore>((set) => ({
   }),
 }));
 
-useSessionScrollStore.subscribe((state) => persistSessionScrollState(state.sessions));
+// Persisting stringified every session's position into localStorage
+// synchronously on each scroll event; the position only matters across
+// reloads, so write it once scrolling settles (and on unload).
+const PERSIST_DELAY_MS = 400;
+let persistTimer: ReturnType<typeof setTimeout> | null = null;
+function flushPersistedSessionScrollState() {
+  if (persistTimer !== null) {
+    clearTimeout(persistTimer);
+    persistTimer = null;
+  }
+  persistSessionScrollState(useSessionScrollStore.getState().sessions);
+}
+useSessionScrollStore.subscribe(() => {
+  if (persistTimer !== null) clearTimeout(persistTimer);
+  persistTimer = setTimeout(flushPersistedSessionScrollState, PERSIST_DELAY_MS);
+});
+if (globalThis.window !== undefined) {
+  window.addEventListener("pagehide", flushPersistedSessionScrollState);
+}
 
 /**
  * Whether the user is following the tail (intent) — never "is the scrollbar
