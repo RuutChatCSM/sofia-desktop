@@ -5,9 +5,9 @@ class GuardApp : Form {
   [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
-  static string dir; string lastReset = ""; TextBox box = new TextBox(); int lost, moved; Point pointer; bool armed;
+  static string dir; static bool beside; string lastReset = ""; TextBox box = new TextBox(); int lost, moved; Point pointer; bool armed;
   GuardApp() {
-    Text = "User window"; StartPosition = FormStartPosition.Manual; Bounds = new Rectangle(100, 100, 760, 620);
+    Text = "User window"; StartPosition = FormStartPosition.Manual; Bounds = beside ? new Rectangle(790, 140, 220, 520) : new Rectangle(100, 100, 760, 620);
     box.Multiline = true; box.Dock = DockStyle.Fill; box.AccessibleName = "User text"; Controls.Add(box);
     var timer = new Timer(); timer.Interval = 15; timer.Tick += delegate { Tick(); }; timer.Start();
   }
@@ -21,5 +21,5 @@ class GuardApp : Form {
     if (armed && Cursor.Position != pointer) { moved++; pointer = Cursor.Position; }
     try { File.WriteAllText(Path.Combine(dir, "state.json"), "{\"nonce\":\"" + lastReset + "\",\"armed\":" + (armed ? "true" : "false") + ",\"front\":" + (front ? "true" : "false") + ",\"lost\":" + lost + ",\"moved\":" + moved + ",\"leaked\":" + box.TextLength + "}"); } catch { }
   }
-  [STAThread] static void Main(string[] a) { dir = a[0]; Directory.CreateDirectory(dir); Application.Run(new GuardApp()); }
+  [STAThread] static void Main(string[] a) { dir = a[0]; beside = a.Length > 1 && a[1] == "beside"; Directory.CreateDirectory(dir); Application.Run(new GuardApp()); }
 }

@@ -4,12 +4,14 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path";
 import { connect } from "./mcp.mjs";
 
-const { CUA, AD, WORK, OUT } = process.env;
+const { CUA, AD, WORK, OUT, DRIVER } = process.env;
 const REPEATS = 3;
 mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const read = (app) => { try { return JSON.parse(readFileSync(join(WORK, app, "state.json"), "utf8")); } catch { return null; } };
 const until = async (check, ms) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(25)) { const value = check(); if (value) return value; } return check(); };
+// The apps poll these files, so a write can briefly find them open.
+const put = async (file, text) => { for (let tries = 0; ; tries += 1) { try { return writeFileSync(file, text); } catch (error) { if (tries > 80) throw error; await sleep(10); } } };
 const log = (entry) => appendFileSync(join(OUT, "calls.jsonl"), `${JSON.stringify(entry)}\n`);
 
 function unpack(result) {
@@ -105,9 +107,9 @@ const jobs = {
 let nonce = 0;
 async function attempt(driver, app, job) {
   const id = String(++nonce);
-  writeFileSync(join(WORK, app, "reset"), id);
+  await put(join(WORK, app, "reset"), id);
   await until(() => read(app)?.nonce === id, 3_000);
-  writeFileSync(join(WORK, "guard", "reset"), id);
+  await put(join(WORK, "guard", "reset"), id);
   const ready = await until(() => { const guard = read("guard"); return guard?.nonce === id && guard.armed && guard.front; }, 3_000);
   if (!ready) return { outcome: "setup" };
   await sleep(120);
@@ -131,7 +133,7 @@ const makers = {
   cua: { background: () => connect(CUA, ["mcp", "--legacy-mcp"]), foreground: () => connect(CUA, ["mcp", "--legacy-mcp"]), wrap: cua },
   "agent-desktop": { background: () => connect(AD, ["mcp"]), foreground: () => connect(AD, ["--headed", "mcp"]), wrap: ad },
 };
-for (const [name, maker] of Object.entries(makers)) {
+for (const [name, maker] of Object.entries(makers).filter(([key]) => key === DRIVER)) {
   for (const mode of ["background", "foreground"]) {
     let client;
     try { client = await maker[mode](); } catch (error) { results.push({ driver: name, mode, outcome: "error", detail: error.message }); continue; }
@@ -139,7 +141,7 @@ for (const [name, maker] of Object.entries(makers)) {
       const driver = maker.wrap(client, mode === "foreground");
       try { await driver.open(title); } catch (error) { results.push({ driver: name, app, mode, job: "open", outcome: "error", detail: error.message }); continue; }
       if (mode === "background") {
-        for (const [job, act] of [["Read the window", driver.look], ["Screenshot while covered", driver.picture]]) {
+        for (const [job, act] of [["Read the window", driver.look], ["Take a screenshot", driver.picture]]) {
           const started = Date.now();
           try { const got = await act(); results.push({ driver: name, app, mode, job, outcome: got ? "worked" : "refused", ms: Date.now() - started, size: got?.text?.length ?? got?.length }); if (job.startsWith("Screen") && got?.length > 1000) writeFileSync(join(OUT, `${name}-${app}.png`), Buffer.from(got, "base64")); }
           catch (error) { results.push({ driver: name, app, mode, job, outcome: "error", detail: error.message }); }
@@ -167,9 +169,9 @@ const cell = (driver, app, job, mode) => {
   const flags = [rows.some((r) => r.tookFocus) && "took focus", rows.some((r) => r.movedPointer) && "moved pointer", rows.some((r) => r.leaked) && "LEAKED"].filter(Boolean);
   return `${worked}/${rows.length}${others.length ? ` ${others.join(",")}` : ""}${flags.length ? ` (${flags.join(", ")})` : ""} ${Math.round(rows.reduce((sum, r) => sum + (r.ms ?? 0), 0) / rows.length)}ms`;
 };
-let table = "| App | Job | cua bg | cua front | agent-desktop bg | agent-desktop front |\n|---|---|---|---|---|---|\n";
-for (const app of ["form", "web"]) for (const job of ["Read the window", "Screenshot while covered", ...Object.keys(jobs)]) {
-  table += `| ${app} | ${job} | ${["cua", "agent-desktop"].flatMap((d) => ["background", "foreground"].map((m) => cell(d, app, job, m))).join(" | ")} |\n`;
+let table = `| App | Job | ${DRIVER} in background | ${DRIVER} in front |\n|---|---|---|---|\n`;
+for (const app of ["form", "web"]) for (const job of ["Read the window", "Take a screenshot", ...Object.keys(jobs)]) {
+  table += `| ${app} | ${job} | ${["background", "foreground"].map((m) => cell(DRIVER, app, job, m)).join(" | ")} |\n`;
 }
 writeFileSync(join(OUT, "summary.md"), table);
 console.log(table);
