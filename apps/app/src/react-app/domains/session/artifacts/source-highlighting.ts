@@ -1,6 +1,6 @@
 import { StateEffect, StateField, type Range } from "@codemirror/state";
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
-import { highlightCode } from "../changes/diff-highlight";
+import { highlightCode, MAX_COLOURED_LENGTH } from "../changes/diff-highlight";
 
 // Token colours decorate the actual editable document; edits, undo and selection
 // keep using CodeMirror. Stale asynchronous results never colour a newer draft.
@@ -27,7 +27,7 @@ export function sourceHighlighting(path: string) {
     }
     async colour(version: number) {
       const source = this.view.state.doc.toString();
-      if (source.length > 200_000) return;
+      if (source.length > MAX_COLOURED_LENGTH) return;
       const lines = await highlightCode(source, path);
       if (version !== this.version) return;
       const ranges: Range<Decoration>[] = [];

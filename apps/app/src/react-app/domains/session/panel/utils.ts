@@ -138,6 +138,7 @@ const NATIVE_BROWSER_OCCLUDER_SELECTOR = [
   '[role="listbox"]',
   '[data-slot="dropdown-menu-content"]',
   '[data-slot="popover-content"]',
+  '[data-slot="hover-card-content"]',
 ].join(", ");
 
 /** Dialogs that dim the whole window. A popover is a "dialog" to assistive tech too, but covers only itself. */

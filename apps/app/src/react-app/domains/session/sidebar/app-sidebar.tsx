@@ -1,6 +1,9 @@
 /** @jsxImportSource react */
 import { setTaskDragImage, TASK_DRAG_TYPE, useTaskDrag } from "../task-context";
-import { PullRequestIcon, usePullRequests } from "../pull-requests";
+import { PullRequestChip, usePullRequests } from "../pull-requests";
+import { getComposerDraft, useComposerStateStore } from "../surface/composer-state-store";
+import { markComposerAutoSend } from "../surface/composer-auto-send";
+import { appendToDraft, sendToTask } from "../surface/composer/composer-draft-request";
 import { useCodexSessionStore } from "../codex-session-store";
 import * as React from "react";
 import {
@@ -2599,7 +2602,7 @@ function SessionMenuItemImpl({
     itemRef.current?.scrollIntoView({ block: "nearest" });
   }, [isSelected, activityAt]);
 
-  const pullRequest = usePullRequests((state) => state.byTask[session.id]);
+  const hasPullRequests = usePullRequests((state) => Boolean(state.byTask[session.id]?.length));
   const planProgress = useCodexSessionStore((state) => {
     const plan = state.sessions[session.id]?.plan;
     return plan?.length ? plan.filter((step) => step.status === "completed").length / plan.length : 0;
@@ -2609,6 +2612,17 @@ function SessionMenuItemImpl({
     useSessionManagementStore.getState().clearUnread(session.id);
     useSessionManagementStore.getState().clearNeedsAttention(session.id);
     sessionActions.onOpenSession(workspaceId, session.id);
+  };
+
+  const askTask = (text: string) => {
+    const isOpen = sendToTask(session.id, text);
+    openSession();
+    if (isOpen) return;
+    // The task sends it once it has opened, unless something is half written there.
+    const composer = useComposerStateStore.getState();
+    const draft = getComposerDraft(composer, session.id);
+    composer.setDraft(session.id, appendToDraft(draft, text));
+    if (!draft.trim()) markComposerAutoSend(session.id);
   };
 
   const prefetchSession = () => {
@@ -2667,15 +2681,16 @@ function SessionMenuItemImpl({
     paddingInlineStart: sidebarRowPaddingInlineStart(visualDepth),
   } as const;
 
-  // Once a result has been seen, what is left of the task is its pull request.
-  const showsPullRequest = pullRequest && !isUnread && !needsAttention && !isNeedsAttentionSessionStatus(sessionActivityStatus);
+  // Once a result has been seen, what is left of the task is its pull requests.
+  // They sit on the left because hovering the row moves everything on its right.
+  const showsPullRequests = hasPullRequests && !isUnread && !needsAttention && !isNeedsAttentionSessionStatus(sessionActivityStatus);
 
   // Pinned/archived rows identify their workspace via the tooltip title
   // only — no workspace color dot in these sections.
   const leading = resolvedActiveWork ? (
     <SessionLoadingIndicator status={sessionActivityStatus} isActiveWork progress={planProgress} />
-  ) : showsPullRequest ? (
-    <SidebarGlyphSlot><PullRequestIcon pullRequest={pullRequest} /></SidebarGlyphSlot>
+  ) : showsPullRequests ? (
+    <PullRequestChip sessionId={session.id} onSendToTask={askTask} />
   ) : (
     <SidebarGlyphSlot>
       <SessionOutcomeIndicator

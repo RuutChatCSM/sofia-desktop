@@ -2248,6 +2248,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
       const request = readComposerDraftRequest(event);
       if (!request || request.sessionId !== props.sessionId) return;
       if (request.send) {
+        event.preventDefault();
         // Its own message: whatever the user is typing stays where it is.
         void sendDraft(buildDraft(request.text, []));
         return;
