@@ -792,8 +792,8 @@ describe("CodexSessionManager", () => {
     const root = await createRoot();
     const bin = await writeFakeCodex(root, [], {
       threads: [
-        { id: "thread-pending", name: "New Sofia task", preview: "review the release driver", cwd: root },
-        { id: "thread-renamed", name: "My rename", preview: "first message", cwd: root },
+        { id: "thread-pending", name: "New Sofia task", preview: "review the release driver", cwd: root, updatedAt: 1_700_000_200 },
+        { id: "thread-renamed", name: "My rename", preview: "first message", cwd: root, updatedAt: 1_700_000_100 },
       ],
     });
     const manager = new CodexSessionManager({ bin, cwd: root, interpreter: process.execPath });
