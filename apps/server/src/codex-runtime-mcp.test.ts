@@ -71,7 +71,7 @@ describe("codex-runtime-mcp", () => {
       expect(skill).toContain("description:");
     }
     // Computer-use skill must reference the MCP surface it pairs with.
-    const computer = codexRuntimeSkill("computer-use");
+    const computer = codexRuntimeSkill("computer-use", "darwin");
     expect(computer).toContain("snapshot");
     expect(computer).toContain("list_windows");
     expect(computer).toContain("target_id");
@@ -80,6 +80,18 @@ describe("codex-runtime-mcp", () => {
     expect(computer).toContain("call `list_apps` then `snapshot` targeting Safari");
     expect(computer).toContain("the tools are not limited to public URLs");
     expect(computer).toContain("do not open its URL in Sofia's in-app browser");
+  });
+
+  test("the Windows skill teaches only tools and options that exist there", async () => {
+    const skill = codexRuntimeSkill("computer-use", "win32");
+    expect(skill).not.toMatch(/macOS|Safari|osascript|`command\+k`|cua_/);
+    // @ts-expect-error The desktop app's scripts have no type declarations.
+    const { TOOLS } = await import("../../desktop/electron/computer-use-adapter.mjs");
+    const names = new Set(TOOLS.map((tool: { name: string }) => tool.name));
+    const listed = /MCP server \(([^)]+)\)/.exec(skill)?.[1].split(", ").filter((name) => name !== "clipboard") ?? [];
+    expect(listed.length).toBeGreaterThan(5);
+    for (const name of listed) expect(names.has(name)).toBe(true);
+    expect(skill).toContain("needsForeground");
   });
 
   test("defaultCodexRuntimeMcpServers never returns servers on unsupported platforms", () => {

@@ -27,8 +27,9 @@ describe("Sofia extension catalog platform filter", () => {
     expect(filteredIds("web")).toEqual(["sofia-voice", "ollama"]);
   });
 
-  test("keeps Sofia Browser desktop-only and Computer Use mac-only", () => {
+  test("keeps Sofia Browser desktop-only and Computer Use off Linux", () => {
     expect(filteredIds("darwin")).toEqual(["sofia-browser", "computer-use", "sofia-voice", "ollama"]);
+    expect(filteredIds("windows")).toEqual(["sofia-browser", "computer-use", "sofia-voice", "ollama"]);
     expect(filteredIds("linux")).toEqual(["sofia-browser", "sofia-voice", "ollama"]);
   });
 });

@@ -42,5 +42,6 @@ describe("packaged engine files", () => {
     assert.ok(sidecarBases("linux").includes("bwrap"));
     assert.ok(sidecarBases("win32").includes("sofia-command-runner"));
     assert.ok(sidecarBases("win32").includes("sofia-windows-sandbox-setup"));
+    assert.ok(sidecarBases("win32").includes("cua-driver"));
   });
 });

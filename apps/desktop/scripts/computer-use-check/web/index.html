@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>Order Web</title>
+<style>body{font:14px sans-serif}input,select,button{margin:6px}#orders{height:120px;width:260px;overflow:auto;border:1px solid}</style>
+<button id="add">Add item</button><label><input type="checkbox" id="urgent">Urgent</label><br>
+<input id="customer" aria-label="Customer" autofocus><input id="notes" aria-label="Notes"><br>
+<select id="priority" aria-label="Priority"><option>Low<option>Medium<option>High</select>
+<button id="row">Row actions</button><button id="open">Open order</button>
+<div id="orders" role="listbox" aria-label="Orders" tabindex="0"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+for (let i = 1; i <= 200; i++) { const d = document.createElement("div"); d.role = "option"; d.textContent = "Order " + i; $("orders").append(d); }
+let n;
+function resetAll() { n = { clicks: 0, enters: 0, rights: 0, doubles: 0 }; $("urgent").checked = false; $("customer").value = ""; $("notes").value = "hello "; $("priority").selectedIndex = 0; $("orders").scrollTop = 0; $("customer").focus(); }
+const readAll = () => ({ ...n, checked: $("urgent").checked, customer: $("customer").value, notes: $("notes").value, priority: $("priority").value, scroll: $("orders").scrollTop });
+$("add").onclick = () => n.clicks++; $("customer").onkeydown = (e) => { if (e.key === "Enter") n.enters++; };
+$("row").oncontextmenu = (e) => { e.preventDefault(); n.rights++; }; $("open").ondblclick = () => n.doubles++;
+resetAll();
+</script>

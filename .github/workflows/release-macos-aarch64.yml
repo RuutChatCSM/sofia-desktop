@@ -303,7 +303,7 @@ jobs:
             WINDOWS_SIGNED_NOTE='*Windows installers are signed using Microsoft Artifact Signing.*'
             printf -v RELEASE_BODY '%s\n\n%s' "$RELEASE_BODY" "$WINDOWS_SIGNED_NOTE"
           else
-            WINDOWS_UNSIGNED_NOTE='*The Windows version is a beta and is not signed yet, so Windows may show a warning when you install it. Computer use works on macOS only for now.*'
+            WINDOWS_UNSIGNED_NOTE='*The Windows version is a beta and is not signed yet, so Windows may show a warning when you install it. Computer use on Windows is a beta.*'
             printf -v RELEASE_BODY '%s\n\n%s' "$RELEASE_BODY" "$WINDOWS_UNSIGNED_NOTE"
           fi
 
@@ -545,6 +545,19 @@ jobs:
           repository: RuutChatCSM/sofia
           path: sofia-engine
 
+      - name: Checkout computer-use driver (Windows)
+        if: matrix.os_type == 'windows'
+        uses: actions/checkout@v6
+        with:
+          repository: trycua/cua
+          ref: 58fd2cf726de3cfae1cba29e0498a2fd97b2bdd1
+          path: computer-driver
+
+      - name: Point packaging at the computer-use driver (Windows)
+        if: matrix.os_type == 'windows'
+        shell: bash
+        run: echo "SOFIA_COMPUTER_DRIVER_SOURCE_DIR=${GITHUB_WORKSPACE}/computer-driver" >> "$GITHUB_ENV"
+
       - name: Install engine build libraries (Linux)
         if: matrix.os_type == 'linux'
         run: |
@@ -567,6 +580,9 @@ jobs:
           pin=${pin:-stable}
           rustup toolchain install "$pin" --profile minimal
           rustup target add --toolchain "$pin" "$TARGET_TRIPLE"
+          if [ -n "${SOFIA_COMPUTER_DRIVER_SOURCE_DIR:-}" ]; then
+            cd computer-driver/libs/cua-driver/rust && rustup target add "$TARGET_TRIPLE"
+          fi
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2

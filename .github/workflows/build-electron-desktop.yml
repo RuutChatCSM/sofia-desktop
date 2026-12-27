@@ -49,6 +49,23 @@ jobs:
         shell: bash
         run: echo "SOFIA_SOURCE_DIR=${GITHUB_WORKSPACE}/sofia-engine" >> "$GITHUB_ENV"
 
+      - name: Allow long paths (Windows)
+        if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
+
+      - name: Checkout computer-use driver (Windows)
+        if: runner.os == 'Windows'
+        uses: actions/checkout@v6
+        with:
+          repository: trycua/cua
+          ref: 58fd2cf726de3cfae1cba29e0498a2fd97b2bdd1
+          path: computer-driver
+
+      - name: Point packaging at the computer-use driver (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: echo "SOFIA_COMPUTER_DRIVER_SOURCE_DIR=${GITHUB_WORKSPACE}/computer-driver" >> "$GITHUB_ENV"
+
       # The engine pins its channel; install that toolchain (host target only —
       # this workflow packages the runner's own architecture).
       - name: Setup Rust

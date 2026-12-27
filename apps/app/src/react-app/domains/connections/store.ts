@@ -412,10 +412,11 @@ export function createConnectionsStore(options: {
   };
 
   const resolveLocalMcpEnvironment = async (entry: McpDirectoryInfo) => {
-    if (entry.serverName !== "sofia-ui") return undefined;
+    const isComputerUse = extensionResource(entry.extensionManifest, "mcp")?.localCommandRef === "sofia.computerUseMcp";
+    if (entry.serverName !== "sofia-ui" && !isComputerUse) return undefined;
     try {
-      const environment = await window.__SOFIA_ELECTRON__?.invokeDesktop?.("getSofiaUiMcpEnvironment");
-      if (environment && typeof environment === "object" && !Array.isArray(environment)) {
+      const environment = await window.__SOFIA_ELECTRON__?.invokeDesktop?.(isComputerUse ? "getComputerUseMcpEnvironment" : "getSofiaUiMcpEnvironment");
+      if (environment && typeof environment === "object" && !Array.isArray(environment) && Object.keys(environment).length) {
         return Object.fromEntries(
           Object.entries(environment).filter((entry): entry is [string, string] =>
             typeof entry[0] === "string" && typeof entry[1] === "string"

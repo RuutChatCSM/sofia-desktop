@@ -56,6 +56,20 @@ jobs:
         shell: bash
         run: echo "SOFIA_SOURCE_DIR=$GITHUB_WORKSPACE/sofia-engine" >> "$GITHUB_ENV"
 
+      - name: Allow long paths
+        run: git config --global core.longpaths true
+
+      - name: Checkout computer-use driver (Windows)
+        uses: actions/checkout@v6
+        with:
+          repository: trycua/cua
+          ref: 58fd2cf726de3cfae1cba29e0498a2fd97b2bdd1
+          path: computer-driver
+
+      - name: Point packaging at the computer-use driver (Windows)
+        shell: bash
+        run: echo "SOFIA_COMPUTER_DRIVER_SOURCE_DIR=${GITHUB_WORKSPACE}/computer-driver" >> "$GITHUB_ENV"
+
       - name: Setup pnpm
         uses: pnpm/action-setup@v4
         with:
@@ -85,6 +99,7 @@ jobs:
           pin=${pin:-stable}
           rustup toolchain install "$pin" --profile minimal
           rustup target add --toolchain "$pin" "$TARGET_TRIPLE"
+          cd computer-driver/libs/cua-driver/rust && rustup target add "$TARGET_TRIPLE"
 
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2

@@ -187,15 +187,15 @@ export const BUILT_IN_SOFIA_EXTENSION_MANIFESTS: SofiaExtensionManifest[] = [
     schemaVersion: 1,
     id: "computer-use",
     name: "Computer Use",
-    description: "Mac only: control Mac apps through semantic accessibility refs, screenshots, background-safe clicks, keyboard input, and strict mode.",
+    description: "Let Sofia see and operate the apps on your Mac or Windows PC, in the background where the app allows it.",
     preview: true,
     source: { format: "sofia-builtin", origin: "builtin", trusted: true },
     icon: { src: "/sofia-mark.png" },
     composer: { prompt: "Use Computer Use to " },
     setup: {
-      instructions: "Computer Use is Mac only. It runs as a local MCP server backed by the macOS accessibility runtime. Grant Accessibility and Screen Recording permissions when macOS asks, then connect the MCP server in this workspace.",
+      instructions: "Computer Use runs on this computer. Connect it to this workspace. On a Mac, also grant Accessibility and Screen Recording when macOS asks.",
       primaryCta: "Connect Computer Use MCP",
-      secondaryCta: "Check macOS permissions",
+      secondaryCta: "Check permissions",
       testActionRef: "sofia.computerUse.healthCheck",
     },
     resources: [
@@ -211,7 +211,7 @@ export const BUILT_IN_SOFIA_EXTENSION_MANIFESTS: SofiaExtensionManifest[] = [
       {
         type: "native-binary",
         id: "computer-use-native",
-        label: "macOS accessibility runtime",
+        label: "Computer Use helper",
         packageName: "@sofia/handsfree",
         required: true,
       },
@@ -228,7 +228,7 @@ export const BUILT_IN_SOFIA_EXTENSION_MANIFESTS: SofiaExtensionManifest[] = [
       { type: "permission-granted", ref: "screenRecording", label: "Screen Recording permission" },
     ],
     lifecycle: { reload: ["mcp"], detection: ["mcp:computer-use"] },
-    platform: ["darwin"],
+    platform: ["darwin", "windows"],
   },
   {
     schemaVersion: 1,

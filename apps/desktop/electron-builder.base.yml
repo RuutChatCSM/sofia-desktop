@@ -96,6 +96,8 @@ win:
         - sofia-x86_64-pc-windows-msvc.exe
         - sofia-windows-sandbox-setup-*-pc-windows-msvc.exe
         - sofia-command-runner-*-pc-windows-msvc.exe
+        - cua-driver-*-pc-windows-msvc.exe
+        - cua-driver-LICENSES.txt
         - versions.json
         - versions.json-aarch64-pc-windows-msvc.exe
         - versions.json-x86_64-pc-windows-msvc.exe
