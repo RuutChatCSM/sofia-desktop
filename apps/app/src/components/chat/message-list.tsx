@@ -1,3 +1,4 @@
+import { openChanges } from "@/react-app/domains/session/changes/open-changes"
 import { undoTurn } from "@/react-app/domains/session/changes/change-actions"
 import { useCodexSessionStore } from "@/react-app/domains/session/codex-session-store";
 import { CollaborationActivity } from "@/components/chat/collaboration-activity"
@@ -68,7 +69,6 @@ import {
   selectTurnChangeSet,
   useChangeSetStore,
 } from "@/react-app/domains/session/changes/change-set-store"
-import { usePanelTabStore } from "@/react-app/domains/session/panel/panel-tab-store"
 import { MESSAGE_REFERENCE_PATTERN, parseMessageReference } from "@/react-app/domains/session/surface/composer/message-reference"
 import { messageTurnId, turnAnswerIndex } from "@/components/chat/turn-structure"
 import { deriveTurnPresentation, workEntriesForMessage } from "@/components/chat/turn-presentation"
@@ -1757,24 +1757,9 @@ function MessageGroup({
           <TurnChangeSetCard
             changeSet={changeSet}
             onUndo={!readOnly && changeSet.source === "git" && changeSet.turnId ? () => void undoTurn(sessionId, changeSet.turnId) : undefined}
-            onReviewFile={(path) =>
-              usePanelTabStore.getState().openTab(sessionId, {
-                id: `changes:${changeSet.id}`,
-                type: "changes",
-                label: "Changes",
-                changeSetId: changeSet.id,
-                filePath: path,
-              })
-            }
+            onReviewFile={(path) => openChanges(sessionId, changeSet.id, path)}
             onOpenFile={openArtifactPath}
-            onReview={(changeSetId) =>
-              usePanelTabStore.getState().openTab(sessionId, {
-                id: `changes:${changeSetId}`,
-                type: "changes",
-                label: "Changes",
-                changeSetId,
-              })
-            }
+            onReview={(changeSetId) => openChanges(sessionId, changeSetId)}
           />
         </div>
       ) : null}

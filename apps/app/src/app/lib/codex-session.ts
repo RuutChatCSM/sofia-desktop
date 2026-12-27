@@ -255,7 +255,8 @@ export function createCodexSessionClient(options: CodexSessionClientOptions) {
     listSessions: async (listOptions?: { passive?: boolean }) => (await requestJson<CodexEngineStatus>(
       options.baseUrl,
       `${workspacePath}/codex/engine${listOptions?.passive ? "?passive=1" : ""}`,
-      { token: options.token, hostToken: options.hostToken },
+      // The first call starts the engine, which a busy computer can make slow.
+      { token: options.token, hostToken: options.hostToken, timeoutMs: 60_000 },
     )).sessions,
 
     listArchivedSessions: async () => (await requestJson<{ ok: boolean; sessions: CodexSession[] }>(

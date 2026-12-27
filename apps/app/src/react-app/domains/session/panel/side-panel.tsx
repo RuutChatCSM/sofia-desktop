@@ -504,7 +504,8 @@ export function SidePanel({
                     tab={tab}
                     active={tab.id === activeTab?.id}
                     onSelect={selectTab}
-                    onClose={closeTab}
+                    // Nothing is left to show once the last tab goes.
+                    onClose={(tab) => { closeTab(tab); if (tabs.length === 1) onClose(); }}
                   />
                 ))}
               </PanelTabList>

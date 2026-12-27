@@ -5,6 +5,15 @@ import { createReconnectRecovery, createSessionHistoryRecovery } from "./reconne
 
 type SessionListResolution = { status: "ready" | "error"; error: string | null };
 
+function waitOrAbort(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const done = () => { clearTimeout(timer); signal.removeEventListener("abort", done); resolve(); };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener("abort", done);
+  });
+}
+
 /** Keep workspace events live independently of initial list/history reads. */
 export async function syncCodexWorkspace(
   client: CodexSessionClient,
@@ -29,13 +38,16 @@ export async function syncCodexWorkspace(
     if (event.type === "stream.ready" && !event.replayed) requestRecovery();
     if (event.type === "turn.completed" || event.type === "error") requestSessionHistory(event.sessionId);
   }, workspaceId);
-  const hydrate = async () => {
+  // A slow or failed list is asked for again until it arrives. Giving up after
+  // one try left the project marked "Error" until the app was restarted.
+  const hydrate = async (attempt = 0): Promise<void> => {
     try {
       const snapshot = useCodexSessionStore.getState().sessions;
       const list = (await client.listSessions()).map(session => ({ ...session, workspaceId }));
       if (signal.aborted) return;
       store.replaceSessions(list, { workspaceId, entries: snapshot });
       onListResolved({ status: "ready", error: null });
+      if (attempt > 0) store.setError(null);
       // Older servers have no archived listing; the section just stays empty.
       const archived = await client.listArchivedSessions().catch(() => []);
       if (signal.aborted) return;
@@ -47,8 +59,13 @@ export async function syncCodexWorkspace(
       // one the user clicked and stalled the server on large rollouts.
     } catch {
       if (signal.aborted) return;
-      onListResolved({ status: "error", error: "Unable to load tasks. Reconnect the workspace and try again." });
-      store.setError("Failed to load codex sessions");
+      // One miss is usually the engine still starting: keep saying "loading".
+      if (attempt > 0) {
+        onListResolved({ status: "error", error: "Tasks could not be loaded. Trying again…" });
+        store.setError("Failed to load tasks");
+      }
+      await waitOrAbort(Math.min(1_000 * 2 ** attempt, 30_000), signal);
+      if (!signal.aborted) return hydrate(attempt + 1);
     }
   };
   await Promise.all([stream, hydrate()]);

@@ -70,3 +70,28 @@ test("a delayed reconnect list cannot overwrite a first-message title received l
   expect(useCodexSessionStore.getState().sessions[session.id].session.title).toBe("hii");
   store.clear();
 });
+
+test("a task list that fails is asked for again until it loads", async () => {
+  const store = useCodexSessionStore.getState();
+  store.clear();
+  const controller = new AbortController();
+  const session: CodexSession = { id: "codex-late", threadId: "late", workspaceId: "server-workspace", title: "Late", created: "2026-10-20", status: "idle" };
+  const seen: string[] = [];
+  let calls = 0;
+  const sync = syncCodexWorkspace({
+    ...createCodexSessionClient({ baseUrl: "http://unused", token: "unused", workspaceId: "server-workspace" }),
+    listSessions: async () => { calls += 1; if (calls < 3) throw new Error("timed out"); return [session]; },
+    listArchivedSessions: async () => [],
+    stream: async (signal: AbortSignal) => { await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true })); },
+  }, "display-workspace", controller.signal, resolution => seen.push(resolution.status));
+  try {
+    await expect.poll(() => seen.at(-1), { timeout: 8_000 }).toBe("ready");
+    expect(seen).toEqual(["error", "ready"]);
+    expect(useCodexSessionStore.getState().sessions[session.id]).toBeDefined();
+    expect(useCodexSessionStore.getState().error).toBeNull();
+  } finally {
+    controller.abort();
+    await sync;
+    store.clear();
+  }
+}, 12_000);

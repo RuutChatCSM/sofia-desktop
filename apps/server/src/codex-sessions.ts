@@ -477,6 +477,9 @@ function sortBackgroundProcesses<T extends BackgroundProcess>(processes: T[]): T
   });
 }
 
+const ROOT_THREAD_SOURCES = ["cli", "vscode", "exec", "appServer", "unknown"];
+const historyScans = new Map<string | undefined, Promise<void>>();
+
 export class CodexSessionManager {
   private readonly turnChanges: TurnChangeTracker;
   private engine: ManagedCodexEngine | null = null;
@@ -1156,7 +1159,7 @@ export class CodexSessionManager {
     // Native workers are excluded from the ordinary chat list. Discover them
     // separately without resuming a thread or taking its writer lock.
     try {
-      const threads = await this.activeEngine().listThreads({ limit: 100, archived: false, sourceKinds: ["subAgentThreadSpawn"] });
+      const threads = await this.activeEngine().listThreads({ limit: 100, archived: false, sourceKinds: ["subAgentThreadSpawn"], useStateDbOnly: true });
       for (const listed of threads) {
         if (typeof listed.id !== "string" || !isSubagentThread(listed)) continue;
         let metadata = listed;
@@ -1381,13 +1384,17 @@ export class CodexSessionManager {
   }
 
   async start(): Promise<void> {
+    // The engine is alive before its saved tasks are loaded. Answering in that
+    // gap told the app that existing tasks were unknown or had no messages.
+    if (this.starting) return await this.starting;
     if (this.engine?.isAlive()) return;
     if (this.engine) {
       const deadEngine = this.engine;
       this.engine = null;
-      await deadEngine.close().catch(() => undefined);
+      const closing = deadEngine.close().catch(() => undefined);
+      await closing;
+      if (this.starting) return await this.starting;
     }
-    if (this.starting) return await this.starting;
     const starting = (async () => {
       this.loadedThreads.clear();
       this.backgroundProcesses.clear();
@@ -1449,6 +1456,7 @@ export class CodexSessionManager {
       this.skillRootsSnapshot = null;
       await this.setSkillRoots(this.handle.skillRoots ?? []);
       await this.loadExistingThreads();
+      this.scheduleHistoryScan(engine);
     })();
     this.starting = starting;
     try {
@@ -1458,11 +1466,33 @@ export class CodexSessionManager {
     }
   }
 
+  /**
+   * Bring the engine's index up to date with the history on disk, once per
+   * Sofia home however many projects are open, and out of the way of start.
+   */
+  private scheduleHistoryScan(engine: ManagedCodexEngine): void {
+    if (!this.enableLegacyImport) return;
+    const home = this.handle.codexHome;
+    let scan = historyScans.get(home);
+    if (!scan) {
+      scan = new Promise<void>((resolve) => { setTimeout(resolve, 10_000).unref?.(); })
+        .then(() => engine.listThreads({ limit: 100, archived: false, sourceKinds: ROOT_THREAD_SOURCES }))
+        .then(() => undefined);
+      historyScans.set(home, scan);
+      // The engine can close first; let the next project's engine do it.
+      scan.catch(() => { if (historyScans.get(home) === scan) historyScans.delete(home); });
+    }
+    void scan.then(() => (this.engine === engine && engine.isAlive() ? this.loadExistingThreads(true) : undefined)).catch(() => undefined);
+  }
+
   /** Restore persisted codex threads into the session map across restarts. */
-  private async loadExistingThreads(): Promise<void> {
+  private async loadExistingThreads(announce = false): Promise<void> {
     if (!this.engine) return;
     try {
-      const threads = await this.engine.listThreads({ limit: 100, archived: false, sourceKinds: ["cli", "vscode", "exec", "appServer", "unknown"] });
+      const query = { limit: 100, archived: false, sourceKinds: ROOT_THREAD_SOURCES };
+      let threads = await this.engine.listThreads({ ...query, useStateDbOnly: true });
+      // An index that was never built has nothing to say about what is on disk.
+      if (threads.length === 0 && !announce) threads = await this.engine.listThreads(query);
       for (const raw of threads) {
         const thread = raw as {
           id?: string;
@@ -1517,11 +1547,12 @@ export class CodexSessionManager {
             : {}),
         };
         this.sessions.set(session.id, session);
+        if (announce && !session.parentSessionId) this.emit({ type: "session.created", session: { ...session } });
       }
     } catch {
       // Best-effort: a fresh engine may not expose thread/list; ignore.
     }
-    await this.importLegacyCodexSessions();
+    if (!announce) await this.importLegacyCodexSessions();
   }
 
   /**
