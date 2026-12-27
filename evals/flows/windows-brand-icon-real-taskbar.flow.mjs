@@ -49,7 +49,7 @@ async function closeAdminPanel(ctx) {
     return true;
   })()`, { awaitPromise: true });
   await ensureWorkspaceReady(ctx);
-  await ctx.waitForText("Search sessions", { timeoutMs: 30_000 });
+  await ctx.waitForText("New task", { timeoutMs: 30_000 });
 }
 
 async function windowsExec(ctx, label, command) {
@@ -207,7 +207,7 @@ export default {
             ctx.assert(state?.applied === false && state?.reason === null, `Expected stock icon state, got ${JSON.stringify(state)}`);
             ctx.recordEvidence({ type: "assertion", status: "passed", assertion: "Native icon state is stock with no apply failure", actual: JSON.stringify(state) });
           },
-          screenshot: computerUseScreenshot("stock-icon-real-taskbar", { requireText: ["Search sessions"] }),
+          screenshot: computerUseScreenshot("stock-icon-real-taskbar", { requireText: ["New task"] }),
         });
       },
     },
@@ -268,7 +268,7 @@ export default {
             await assertWindowsBrandShortcut(ctx, "present");
             await assertSofiaWindow(ctx);
           },
-          screenshot: computerUseScreenshot("company-icon-taskbar-and-alt-tab", { requireText: ["Search sessions"] }),
+          screenshot: computerUseScreenshot("company-icon-taskbar-and-alt-tab", { requireText: ["New task"] }),
         });
       },
     },
@@ -302,7 +302,7 @@ export default {
             bootState = await waitForBrandIconState(ctx, "cached Windows taskbar icon after relaunch", (state) =>
               state?.applied === true && state?.sourceUrl === testIconUrl(ctx) && state?.reason === null,
             30_000);
-            await ctx.waitForText("Search sessions", { timeoutMs: 30_000 });
+            await ctx.waitForText("New task", { timeoutMs: 30_000 });
             await sleep(3_000);
           },
           assert: async () => {
@@ -310,7 +310,7 @@ export default {
             ctx.recordEvidence({ type: "assertion", status: "passed", assertion: "The first relaunched BrowserWindow applied the cached Windows taskbar identity", actual: JSON.stringify(bootState) });
             await assertSofiaWindow(ctx);
           },
-          screenshot: computerUseScreenshot("company-icon-first-window-after-relaunch", { requireText: ["Search sessions"] }),
+          screenshot: computerUseScreenshot("company-icon-first-window-after-relaunch", { requireText: ["New task"] }),
         });
       },
     },
@@ -344,7 +344,7 @@ export default {
             await assertWindowsBrandShortcut(ctx, "present");
             await assertSofiaWindow(ctx);
           },
-          screenshot: computerUseScreenshot("stock-icon-restored", { requireText: ["Search sessions"] }),
+          screenshot: computerUseScreenshot("stock-icon-restored", { requireText: ["New task"] }),
         });
       },
     },

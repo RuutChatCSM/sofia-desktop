@@ -351,7 +351,7 @@ export default {
             );
 
             await closeSessionSearchDialogIfOpen(ctx);
-            await ctx.clickText("Search sessions");
+            await ctx.eval(`document.querySelector('[data-sidebar="sidebar"] [aria-label="Search sessions"]')?.click()`);
             await ctx.waitFor(`Boolean(document.querySelector(${JSON.stringify(SEARCH_INPUT)}))`, {
               label: "session search dialog input",
             });

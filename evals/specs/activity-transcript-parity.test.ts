@@ -29,7 +29,7 @@ test("restoring richer history repairs old item order and presents compaction wi
   await restoreCodexSessionItems({items:async()=>({ok:true,items})},"proof","rich-restore");
   expect(useCodexSessionStore.getState().sessions["rich-restore"].items.map(item=>item.id)).toEqual(["commentary","compact","command","final"]);
   const messages=getReactQueryClient().getQueryData(transcriptKey("proof","rich-restore"));
-  expect(messages).toEqual(expect.arrayContaining([expect.objectContaining({parts:[expect.objectContaining({toolName:"context_compaction",output:"Context automatically compacted"})]})]));
+  expect(messages).toEqual(expect.arrayContaining([expect.objectContaining({parts:[expect.objectContaining({toolName:"context_compaction",output:"Chat compacted to free up context"})]})]));
 });
 
 test("recorded patch counts and previews survive turn change projection without borrowing current git state",async()=>{

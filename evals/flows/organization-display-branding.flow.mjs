@@ -251,7 +251,7 @@ export default {
             state.updaterBefore = await ctx.eval("window.__SOFIA_ELECTRON__?.updater?.getChannel?.()", { awaitPromise: true });
             ctx.recordEvidence({ type: "assertion", status: "passed", assertion: "The Daytona OS window title contains Acme Work", actual: nativeTitle });
           },
-          screenshot: { name: "frame-4-acme-work-desktop", requireText: [APP_NAME, "Search sessions"] },
+          screenshot: { name: "frame-4-acme-work-desktop", requireText: [APP_NAME, "New task"] },
         });
       },
     },
@@ -277,7 +277,7 @@ export default {
             ctx.assert(config.brandAppName === APP_NAME, "Server-managed display branding did not survive the new desktop process.");
             ctx.recordEvidence({ type: "assertion", status: "passed", assertion: "Fresh desktop process retains Acme Work while the app identifier and updater feed remain unchanged", actual: JSON.stringify({ identity: JSON.parse(identity), updaterBefore: state.updaterBefore, updaterAfter }) });
           },
-          screenshot: { name: "frame-5-branding-survives-relaunch", requireText: [APP_NAME, "Search sessions"] },
+          screenshot: { name: "frame-5-branding-survives-relaunch", requireText: [APP_NAME, "New task"] },
         });
       },
     },

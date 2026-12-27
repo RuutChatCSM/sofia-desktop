@@ -87,7 +87,7 @@ test("Den schedules and a connected desktop runner executes an Automation", { ti
 
   const createScreen = await visibleText(desktop);
   expect(createScreen).not.toMatch(/draft|permission picker|review automation|approve/i);
-  expect(createScreen).toContain("Den keeps the schedule and run history");
+  expect(createScreen).toContain("Sofia Cloud keeps the schedule and run history");
   expect(createScreen).toContain("local Sofia engine runtime");
   await clickButton(desktop, "Create and activate");
   await waitForText(desktop, "Active", { timeoutMs: 60_000 });

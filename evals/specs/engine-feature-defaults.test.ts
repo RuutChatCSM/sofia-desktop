@@ -8,7 +8,7 @@ test("startup config enables only stable engine features", () => {
   expect(defaultOn.every((feature) => feature.stage === "stable")).toBe(true);
 
   const toml = applyEngineCapabilitiesToml('model_provider = "deepseek"\n');
-  expect(toml).toContain("multi_agent_v2 = true");
+  expect(toml).toContain("multi_agent_v2 = { enabled = true");
   expect(toml).toContain("[tools.update_plan]");
   expect(toml).not.toContain("request_permissions_tool");
 });

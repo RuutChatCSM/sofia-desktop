@@ -339,7 +339,7 @@ async function assertBootState(ctx, state) {
   ctx.assert(state.tokenPresent === true, `Sofia token is missing: ${JSON.stringify(state)}`);
   ctx.assert(Boolean(state.selectedWorkspaceId), `No selected workspace: ${JSON.stringify(state)}`);
   ctx.assert(state.routeError === null, `Route reported an error: ${JSON.stringify(state.routeError)}`);
-  await ctx.expectText("Search sessions");
+  await ctx.expectText("New task");
   await ctx.expectText("Add workspace");
   await assertNoVisibleErrors(ctx);
 }
@@ -447,7 +447,7 @@ export default {
           },
           screenshot: {
             name: "existing-workspace-session-surface",
-            requireText: ["Search sessions", "Add workspace"],
+            requireText: ["New task", "Add workspace"],
             rejectText: ERROR_TEXT,
             hashIncludes: "/session",
           },

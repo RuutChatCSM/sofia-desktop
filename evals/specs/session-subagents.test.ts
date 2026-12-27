@@ -64,7 +64,7 @@ test("explicit child outcomes and task paths supply readable identities and comp
   const {deriveRecordedSubagents}=await import("../../apps/app/src/react-app/domains/session/panel/session-subagents");
   const agents=deriveRecordedSubagents([{threadId:"child",title:"New session",agentNickname:"Pascal",agentPath:"/root/session_list_parent_fix",status:"idle",agentStatus:"completed",agentUpdatedAt:"2026-10-11T02:00:00Z"}]);
   expect(agents[0]).toMatchObject({title:"Session list parent fix",status:"done",updatedAt:"2026-10-11T02:00:00Z"});
-  expect(mergeSessionSubagents(agents,[{id:"child",threadId:"child",title:"Subagent",status:"working"}])[0]).toMatchObject({title:"Session list parent fix",status:"working",updatedAt:"2026-10-11T02:00:00Z"});
+  expect(mergeSessionSubagents(agents,[{id:"child",threadId:"child",title:"Subagent",status:"working"}])[0]).toMatchObject({title:"Session list parent fix",status:"done",updatedAt:"2026-10-11T02:00:00Z"});
 });
 
 test("Sofia avatar pack has stable identity and a range of original marks",async()=>{
@@ -99,4 +99,12 @@ test("native started activity immediately counts working and keeps canonical nam
 });
 test("spawn receivers count working before terminal agent state exists", () => {
   expect(deriveCodexSubagents([{ item: { type: "collabAgentToolCall", tool: "spawnAgent", receiverThreadIds: ["child"], title: "Server architecture" } }])[0]).toMatchObject({ title: "Server architecture", status: "working" });
+});
+
+test("a stopped worker does not stay working because the transcript saw it start", () => {
+  const started = deriveCodexSubagents([{ item: { type: "subAgentActivity", kind: "started", agentThreadId: "a", agentPath: "/root/audit_web" } }]);
+  const recorded = (agentStatus: string) => deriveRecordedSubagents([{ threadId: "a", title: "Audit web", status: "idle", agentStatus, agentUpdatedAt: "2026-12-27T09:57:40Z" }]);
+  expect(mergeSessionSubagents(recorded("interrupted"), started)[0]?.status).toBe("stopped");
+  expect(mergeSessionSubagents(recorded("completed"), started)[0]?.status).toBe("done");
+  expect(mergeSessionSubagents(recorded("unknown"), started)[0]?.status).toBe("working");
 });

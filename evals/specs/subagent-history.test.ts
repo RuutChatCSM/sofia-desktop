@@ -1,7 +1,7 @@
 import { expect } from "vitest";
 import { test } from "@sofia/testkit";
 import { projectSubagentHistory } from "../../apps/app/src/react-app/domains/session/panel/subagent-history";
-import { CodexSessionManager, isRecordedSubagent } from "../../apps/server/src/codex-sessions";
+import { CodexSessionManager, isRecordedSubagent, subagentAssignment } from "../../apps/server/src/codex-sessions";
 
 test("child history is limited to actual recorded parent receivers", () => {
   const items = [{item:{type:"collabAgentToolCall",agentsStates:{child:{status:"running"}}}}];
@@ -56,4 +56,41 @@ test("rich child messages preserve tool calls, commentary and recorded reasoning
   expect(messages[3].parts[0]).toMatchObject({type:"dynamic-tool",toolName:"bash",state:"output-available"});
   expect(JSON.stringify(messages)).not.toContain("private runtime");
   expect(JSON.stringify(messages)).not.toContain("encryptedContent");
+});
+
+test("a worker started on its own is recognised by its parent's record", () => {
+  expect(isRecordedSubagent([{item:{type:"subAgentActivity",kind:"started",agentThreadId:"child"}}],"child")).toBe(true);
+  expect(isRecordedSubagent([{item:{type:"subAgentActivity",kind:"started",agentThreadId:"child"}}],"other")).toBe(false);
+});
+
+test("a worker's assignment comes from the message that started it", () => {
+  const message = (text: string) => ({type:"agent_message",author:"/root",content:[{type:"input_text",text}]});
+  expect(subagentAssignment(message("Message Type: NEW_TASK\nTask name: /root/a\nSender: /root\nPayload:\nAudit the web folder.\nBe brief."))).toBe("Audit the web folder.\nBe brief.");
+  expect(subagentAssignment(message("Message Type: FINAL_ANSWER\nPayload:\nDone"))).toBe(null);
+  expect(subagentAssignment({type:"message",content:[]})).toBe(null);
+});
+
+test("a worker's page shows steps and words as they stream, without repeating the record", async () => {
+  const { withLiveItems } = await import("../../apps/app/src/react-app/domains/session/panel/subagent-history");
+  const history = [
+    { turnId: "t", item: { id: "assignment-a", type: "userMessage", content: [{ type: "text", text: "Audit web" }] } },
+    { turnId: "t", item: { id: "c", type: "commandExecution", command: "ls", aggregatedOutput: "a.ts" } },
+  ];
+  const live = (id: string, type: string, status: string, over: object = {}) => ({ id, turnId: "t", type, status, item: {}, text: "", thinking: "", output: "", ...over });
+  const items = withLiveItems(history, [
+    live("u", "userMessage", "done"),
+    live("c", "commandExecution", "done", { output: "stale" }),
+    live("m", "agentMessage", "pending", { text: "Reading the" }),
+  ]);
+  expect(items.map((entry) => entry.item.id)).toEqual(["assignment-a", "c", "m"]);
+  expect(items[1]?.item.aggregatedOutput).toBe("a.ts");
+  expect(items[2]?.item.text).toBe("Reading the");
+});
+
+test("several workers read as one line once there is nothing to watch", async () => {
+  const { agentsSummary } = await import("../../apps/app/src/react-app/domains/session/panel/agent-view");
+  const agent = (status: "working" | "done" | "stopped") => ({ id: status, title: "Audit web", status });
+  expect(agentsSummary([agent("done"), agent("done")])).toBe("2 subagents finished");
+  expect(agentsSummary([agent("done"), agent("stopped")])).toBe("2 subagents: 1 finished, 1 stopped");
+  expect(agentsSummary([agent("done")])).toBe("Audit web: completed");
 });
