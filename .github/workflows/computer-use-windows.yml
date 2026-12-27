@@ -2,7 +2,7 @@ name: Computer Use on Windows
 
 on:
   push:
-    branches: [main, feat/windows-computer-use]
+    branches: [main]
     paths: &paths
       - apps/desktop/electron/computer-use*.mjs
       - apps/desktop/scripts/prepare-computer-driver.mjs
