@@ -48,7 +48,8 @@ function gitHead() {
   return spawnSync("git", ["rev-parse", "HEAD"], { cwd: repoRoot, encoding: "utf8" }).stdout.trim();
 }
 
-describe("local macOS release driver", () => {
+// The driver refuses to run anywhere but macOS.
+describe("local macOS release driver", { skip: process.platform !== "darwin" }, () => {
   it("refuses to publish a ref other than the checkout being built", () => {
     const result = runDriver(["--version", "9.9.9", "--ref", "HEAD~1", "--dry-run"]);
 
