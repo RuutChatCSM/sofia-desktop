@@ -145,7 +145,8 @@ import { buildSofiaRuntimeConfigObject } from "./sofia-runtime-config.js";
 import { readLegacyConfigSweepState } from "./legacy-config-sweep.js";
 import { findManagedEngineWorkspace } from "./workspaces.js";
 import { CloudProviderSync, parseCloudProviderDenSession } from "./cloud-provider-sync.js";
-import { engineFeatureCatalog, isKnownEngineFeatureKey, sanitizeEngineFeatureOverrides } from "./engine-features.js";
+import { DELEGATION_MODES, isDelegationMode } from "./delegation.js";
+import { resolveEngineFeatureEnabled, engineFeatureCatalog, isKnownEngineFeatureKey, sanitizeEngineFeatureOverrides } from "./engine-features.js";
 import pkg from "../package.json" with { type: "json" };
 import constants from "../../../constants.json" with { type: "json" };
 
@@ -2196,6 +2197,27 @@ function createRoutes(
   addRoute(routes, "GET", "/engine-features", "client", async () => {
     const runtime = await readGlobalRuntimeWorkspaceEngineConfig(config);
     return jsonResponse({ features: engineFeatureCatalog(runtimeEngineFeatureOverrides(runtime)) });
+  });
+
+  const delegationMode = (runtime: Awaited<ReturnType<typeof readGlobalRuntimeWorkspaceEngineConfig>>) =>
+    !resolveEngineFeatureEnabled("multi_agent_v2", runtimeEngineFeatureOverrides(runtime)) ? "off"
+      : runtime.delegation === "asked" ? "asked" : "auto";
+
+  addRoute(routes, "GET", "/delegation", "client", async () =>
+    jsonResponse({ mode: delegationMode(await readGlobalRuntimeWorkspaceEngineConfig(config)) }));
+
+  addRoute(routes, "PATCH", "/delegation", "host-token", async (ctx) => {
+    ensureWritable(config);
+    const { mode } = await readJsonBody(ctx.request);
+    if (!isDelegationMode(mode)) throw new ApiError(400, "invalid_payload", `mode must be one of: ${DELEGATION_MODES.join(", ")}`);
+    const result = await writeGlobalRuntimeWorkspaceEngineConfig(config, (current) => ({
+      ...current,
+      // "Off" keeps the last choice, so turning subagents back on restores it.
+      ...(mode === "off" ? {} : { delegation: mode }),
+      engine_features: { ...runtimeEngineFeatureOverrides(current), multi_agent_v2: mode !== "off" },
+    }));
+    if (result.changed) await reloadWorkspaceEngineEngine(config, resolveEngineRuntimeWorkspace(config), engineMcpServerState);
+    return jsonResponse({ mode: delegationMode(result.config) });
   });
 
   addRoute(routes, "PATCH", "/engine-features", "host-token", async (ctx) => {

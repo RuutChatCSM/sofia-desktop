@@ -63,7 +63,7 @@ export function registerOperationRoutes(options: RegisterOperationRoutesOptions)
 
   addRoute(routes, "POST", "/approvals/:id", "host", async (ctx) => {
     const body = await readJsonBody(ctx.request);
-    const reply = body.reply === "allow" ? "allow" : "deny";
+    const reply = body.reply === "allow" || body.reply === "always" ? body.reply : "deny";
     const result = ctx.approvals.respond(ctx.params.id, reply);
     if (!result) {
       throw new ApiError(404, "approval_not_found", "Approval request not found");

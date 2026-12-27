@@ -60,6 +60,17 @@ export function createRolloutParser(limit = 200): { push: (line: string) => void
     sizes.set(entry, size);
     trim();
   };
+  // The engine writes the summary it compacts to as an ordinary reply, just
+  // before it says it compacted. That is a note to itself, not an answer.
+  const dropCompactionSummary = (compacted: unknown) => {
+    const text = out.at(-1)?.item.text;
+    if (typeof compacted !== "string" || out.at(-1)?.item.type !== "agentMessage" || typeof text !== "string" || !text.trim() || !compacted.includes(text.trim())) return;
+    do {
+      const removed = out.pop()!;
+      retainedChars -= sizes.get(removed) ?? 0;
+      sizes.delete(removed);
+    } while (out.at(-1)?.item.type === "reasoning" && out.at(-1)?.turnId === currentTurn);
+  };
   const push = (line: string): void => {
     let parsed: unknown;
     try { parsed = JSON.parse(line); } catch { return; }
@@ -69,6 +80,7 @@ export function createRolloutParser(limit = 200): { push: (line: string) => void
     const clock = Number.isFinite(timestamp) ? { createdAt: timestamp, completedAt: timestamp } : {};
     if (parsed.type === "compacted" || (parsed.type === "event_msg" && payload.type === "context_compacted")) {
       if (typeof payload.turn_id === "string") currentTurn = payload.turn_id;
+      dropCompactionSummary(payload.message);
       append({turnId:currentTurn,item:{type:"contextCompaction",id:`${currentTurn}:compaction:${emitted}`,status:"completed",...clock}});
       return;
     }

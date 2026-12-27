@@ -17,6 +17,8 @@ export type EmbeddedServerOptions = CliArgs & {
   sofiaBin?: string;
   /** Compatibility with previously packaged desktop runtimes. */
   codexBin?: string;
+  /** Task requests follow the saved Task permissions instead of `approvalMode`. */
+  followTaskPermissions?: boolean;
   /** Secure key custody for the local managed MCP credential vault. */
   localManagedMcpVaultKey?: LocalManagedMcpVaultKeyProvider;
 };
@@ -35,6 +37,7 @@ export type EmbeddedServerHandle = {
 export async function startEmbeddedServer(options: EmbeddedServerOptions): Promise<EmbeddedServerHandle> {
   const config = await resolveServerConfig(options);
   config.localManagedMcpVaultKey = options.localManagedMcpVaultKey;
+  if (options.followTaskPermissions) config.approval.followTaskPermissions = true;
 
   let server: ServeResult | null = null;
   let stopPromise: Promise<void> | null = null;

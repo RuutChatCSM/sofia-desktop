@@ -1,10 +1,13 @@
+import { collaborationModeFor, parseTaskGoal, taskModePermissions, type CollaborationMode, type TaskGoal, type TaskMode } from "./codex-task-mode.js";
+import { TaskUsageReader, type TaskUsage } from "./task-usage.js";
 import { historyReadScheduler } from "./history-read-scheduler.js";
 import { readRolloutLines, RolloutRecordTooLargeError } from "./rollout-lines.js";
 import { isPlaceholderTaskTitle, parseCodexSessionTitles, selectCodexThreadName, threadDisplayTitle, threadTitleFromEngineText } from "./codex-session-titles.js";
 import { createRolloutParser, TRANSCRIPT_RETAINED_CHARS, reconcileRolloutItems } from "./codex-rollout-items.js";
+import { taskPullRequests } from "./task-pull-requests.js";
 import { resolveImageBlobReferences, sofiaHomeForRollout } from "./rollout-image-blobs.js";
 import { parseDurableTurnOutcomes, type DurableTurnOutcome } from "./codex-turn-outcomes.js";
-import { recordedSubagentState, type RecordedAgentState } from "./codex-subagent-outcome.js";
+import { describeAgentStep, recordedSubagentState, type RecordedAgentState } from "./codex-subagent-outcome.js";
 import { TurnChangeTracker, type TurnChangeRecord } from "./turn-changes.js";
 import { parseMcpStatusPage, type NativeMcpServer } from "./codex-mcp-status.js";
 import { resolveSofiaPrompt } from "./sofia-commands.js";
@@ -40,7 +43,7 @@ import { importNodeSqlite } from "./runtime-db.js";
 import { ManagedCodexEngine } from "./managed-codex.js";
 import type { CodexFeature } from "./codex-version.js";
 import { buildSofiaDeveloperInstructions } from "./codex-prompt-harness.js";
-import { codexTurnPermissions, readCodexAccessMode } from "./codex-access.js";
+import { readCodexAccessMode } from "./codex-access.js";
 
 /** Normalized path equality (case-insensitive on mac/win). */
 function pathsMatch(left: string, right: string): boolean {
@@ -135,8 +138,18 @@ function subagentIdentity(metadata: Record<string, unknown>): { agentNickname?: 
   };
 }
 
+/** What a worker was asked to do, from the message its parent opened it with. */
+export function subagentAssignment(payload: unknown): string | null {
+  if (!isRecord(payload) || payload.type !== "agent_message" || !Array.isArray(payload.content)) return null;
+  const text = payload.content.map((part) => (isRecord(part) && typeof part.text === "string" ? part.text : "")).join("");
+  if (!text.startsWith("Message Type: NEW_TASK")) return null;
+  const start = text.indexOf("\nPayload:\n");
+  return start < 0 ? null : text.slice(start + "\nPayload:\n".length).trim() || null;
+}
+
 export function isRecordedSubagent(items: readonly { item: Record<string, unknown> }[], threadId: string): boolean {
-  return items.some(({ item }) => item.type === "collabAgentToolCall" && isRecord(item.agentsStates) && Object.hasOwn(item.agentsStates, threadId));
+  return items.some(({ item }) => (item.type === "subAgentActivity" && item.agentThreadId === threadId)
+    || (item.type === "collabAgentToolCall" && isRecord(item.agentsStates) && Object.hasOwn(item.agentsStates, threadId)));
 }
 
 /**
@@ -267,6 +280,9 @@ export type CodexSession = {
   agentNickname?: string;
   agentPath?: string;
   agentStatus?: RecordedAgentState["agentStatus"];
+  /** What a working subagent is doing right now. */
+  agentActivity?: string;
+  agentResult?: string;
   agentUpdatedAt?: string;
   /** cwd of the last active turn (per-turn cwd tracking, like the app's turnCwds). */
   cwd?: string;
@@ -413,6 +429,9 @@ export type CodexEvent =
   | { type: "turn.changes"; sessionId: string; changes: TurnChangeRecord }
   | { type: "turn.completed"; sessionId: string; threadId: string; outcome?: "completed" | "cancelled" | "failed" }
   | { type: "plan.updated"; sessionId: string; threadId: string; turnId: string; explanation: string | null; plan: CodexPlanItem[] }
+  | { type: "goal.updated"; sessionId: string; goal: TaskGoal | null }
+  /** The latest step's share of the context window. Totals are read on request. */
+  | { type: "context.updated"; sessionId: string; contextTokens: number; contextWindow: number | null }
   | { type: "approval.requested"; sessionId: string; threadId: string; params: unknown }
   | { type: "thread.status"; sessionId: string; threadId: string; status: unknown }
   | { type: "rateLimit.updated"; sessionId: string; threadId: string; rateLimits: unknown }
@@ -465,6 +484,10 @@ export class CodexSessionManager {
   private childSessionIds = new Set<string>();
   private legacySubagentFingerprint = "";
   private pendingTitleInputs = new Map<string, string>();
+  /** Threads with a second opinion in flight, by the review's own turn id (null until known). */
+  /** Goals already met, by thread. They leave with the next message. */
+  private readonly metGoals = new Set<string>();
+  private readonly reviewTurns = new Map<string, string | null>();
   private namedThreads = new Set<string>();
   private titleIndexCache = new Map<string, { fingerprint: string; titles: Map<string, string> }>();
   private events = new EventEmitter();
@@ -473,6 +496,8 @@ export class CodexSessionManager {
   private approvalQueue: { sessionId: string; threadId: string; params: unknown; resolve: () => void; reject: (reason?: unknown) => void }[] = [];
   private threadAliases: Record<string, string>;
   private loadedThreads = new Set<string>();
+  /** The collaboration mode this process last sent, per thread. */
+  private readonly collaborationModes = new Map<string, "plan" | "default">();
   /** Unified-exec background processes per thread, keyed by item id. */
   private backgroundProcesses = new Map<string, Map<string, TrackedProcess>>();
   private mcpConfigSnapshot: string | null = null;
@@ -1005,6 +1030,51 @@ export class CodexSessionManager {
     return plan.some((step) => step.status !== "completed") ? plan : null;
   }
 
+  /** Which task started which worker, by the worker's thread id. */
+  private subagentParents = new Map<string, string>();
+
+  /** A worker the running task just started, before the engine lists it. */
+  private registerSubagent(parent: CodexSession, item: Record<string, unknown>): void {
+    const threadId = item.agentThreadId;
+    if (item.type !== "subAgentActivity" || typeof threadId !== "string" || !threadId) return;
+    const id = codexSessionId(threadId);
+    if (this.sessions.has(id)) return;
+    const agentPath = typeof item.agentPath === "string" ? item.agentPath : undefined;
+    const name = agentPath?.split("/").filter(Boolean).at(-1)?.replace(/[_-]+/g, " ");
+    this.childSessionIds.add(id);
+    this.sessions.set(id, {
+      id, threadId, parentSessionId: parent.id,
+      title: name ? name.charAt(0).toUpperCase() + name.slice(1) : "Subagent",
+      cwd: parent.cwd, workspaceId: parent.workspaceId,
+      created: new Date().toISOString(), turnId: null, status: "idle",
+      ...(agentPath ? { agentPath } : {}),
+    });
+  }
+
+  /** Latest step per thread that is not an ordinary task here, newest last. */
+  private subagentActivity = new Map<string, string>();
+
+  private noteSubagentActivity(threadId: string, item: Record<string, unknown>): void {
+    const session = this.sessionFor(threadId);
+    // A new worker reports its first steps before it has been discovered.
+    if (!threadId || (session && !session.parentSessionId)) return;
+    const activity = describeAgentStep(item);
+    if (!activity) return;
+    this.subagentActivity.delete(threadId);
+    this.subagentActivity.set(threadId, activity);
+    if (this.subagentActivity.size > 200) this.subagentActivity.delete(this.subagentActivity.keys().next().value!);
+  }
+
+  /** Stop one worker; the task that started it keeps going. */
+  async stopSubagent(parentSessionId: string, threadId: string): Promise<void> {
+    await this.start();
+    const child = this.getSession(codexSessionId(threadId));
+    if (child?.parentSessionId !== parentSessionId) throw new Error("This thread is not a recorded subagent of this session");
+    // A worker found after its turn began has no turn id here yet; the engine
+    // names the running one when it is asked to stop another.
+    await this.interrupt(threadId, child.turnId ?? "unknown");
+  }
+
   private subagentOutcomeCache = new Map<string, { fingerprint: string; state: RecordedAgentState }>();
 
   /** Recorded direct workers; idle means no observed live turn, not done. */
@@ -1033,8 +1103,34 @@ export class CodexSessionManager {
           }
         } catch { /* A missing record remains unknown. */ }
         finally { if (fd !== undefined) closeSync(fd); }
-        return {...session, ...recorded, ...(session.status === "running" ? {agentStatus: "working" as const} : session.status === "error" ? {agentStatus: "failed" as const} : {})};
+        const activity = this.subagentActivity.get(session.threadId);
+        const working = session.status === "running" || (session.status !== "error" && recorded.agentStatus === "working");
+        return {
+          ...session, ...recorded,
+          ...(session.status === "running" ? {agentStatus: "working" as const} : session.status === "error" ? {agentStatus: "failed" as const} : {}),
+          ...(working && activity ? {agentActivity: activity} : {}),
+        };
       });
+  }
+
+  private subagentRefreshes = new Map<string, number>();
+
+  /**
+   * What a client polls. Workers register themselves as they start, so asking
+   * the engine for every recorded one, which takes seconds on a long history,
+   * only has to catch those started elsewhere.
+   */
+  async pollSubagents(parentSessionId: string): Promise<CodexSession[]> {
+    const last = this.subagentRefreshes.get(parentSessionId);
+    if (!last) {
+      this.subagentRefreshes.set(parentSessionId, Date.now());
+      return this.refreshSubagents(parentSessionId).catch((error: unknown) => { this.subagentRefreshes.delete(parentSessionId); throw error; });
+    }
+    if (Date.now() - last > 30_000) {
+      this.subagentRefreshes.set(parentSessionId, Date.now());
+      void this.refreshSubagents(parentSessionId).catch(() => undefined);
+    }
+    return this.getSubagents(parentSessionId);
   }
 
   /** Discover externally spawned workers from metadata only; never resume. */
@@ -1064,13 +1160,17 @@ export class CodexSessionManager {
       for (const listed of threads) {
         if (typeof listed.id !== "string" || !isSubagentThread(listed)) continue;
         let metadata = listed;
-        const listedParent = subagentParentSessionId(listed);
+        const listedParent = this.subagentParents.get(listed.id) ?? subagentParentSessionId(listed);
         if (listedParent && listedParent !== parentSessionId) continue;
+        // Parentage never changes, so other tasks' workers are only read once;
+        // reading every past one on each refresh took seconds.
         try {
           const read = await this.activeEngine().readThread(listed.id);
           if (isRecord(read) && isRecord(read.thread)) metadata = { ...listed, ...read.thread };
         } catch { /* List metadata is sufficient when read is unavailable. */ }
-        if (subagentParentSessionId(metadata) !== parentSessionId) continue;
+        const parent = subagentParentSessionId(metadata);
+        if (parent) this.subagentParents.set(listed.id, parent);
+        if (parent !== parentSessionId) continue;
         const id = codexSessionId(listed.id);
         const previous = this.sessions.get(id);
         this.childSessionIds.add(id);
@@ -1107,25 +1207,37 @@ export class CodexSessionManager {
     if (child) {
       const items = await this.getSessionItems(child.id);
       let bornAt = NaN;
+      let assignment: { text: string; at: number } | undefined;
       const path = child.rolloutPath ?? this.findRolloutPath(child.threadId);
       let fd: number | undefined;
       try {
         if (path) {
           fd = openSync(path, "r");
-          const buffer = Buffer.alloc(Math.min(fstatSync(fd).size, 64 * 1024));
+          const buffer = Buffer.alloc(Math.min(fstatSync(fd).size, 512 * 1024));
           const read = readSync(fd, buffer, 0, buffer.length, 0);
           for (const line of buffer.subarray(0, read).toString("utf8").split("\n")) {
             let record: unknown;
             try { record = JSON.parse(line); } catch { continue; }
             if (isRecord(record) && record.type === "session_meta" && isRecord(record.payload) && record.payload.id === child.threadId && typeof record.payload.timestamp === "string") {
-              bornAt = Date.parse(record.payload.timestamp); break;
+              bornAt = Date.parse(record.payload.timestamp);
             }
+            const text = isRecord(record) ? subagentAssignment(record.payload) : null;
+            if (text && isRecord(record)) { assignment = { text, at: Date.parse(String(record.timestamp)) }; break; }
           }
         }
       } catch { /* Without an owned boundary, keep recorded data. */ }
       finally { if (fd !== undefined) closeSync(fd); }
       const outcomes = await this.getTurnOutcomes(child.id);
-      return items.filter(entry => !Number.isFinite(bornAt) || (typeof entry.item.createdAt === "number" && entry.item.createdAt >= bornAt)).map(entry => {
+      let own = items.filter(entry => !Number.isFinite(bornAt) || (typeof entry.item.createdAt === "number" && entry.item.createdAt >= bornAt));
+      if (assignment) {
+        // A worker starts with a copy of the parent's turn. What it was asked to
+        // do is its own assignment, not the message the person sent the parent.
+        const inherited = new Set(parentItems.map(entry => entry.turnId));
+        own = own.filter(entry => !inherited.has(entry.turnId));
+        const turnId = own[0]?.turnId ?? `assignment-${threadId}`;
+        own = [{ turnId, item: { type: "userMessage", id: `assignment-${threadId}`, content: [{ type: "text", text: assignment.text }], createdAt: assignment.at } }, ...own];
+      }
+      return own.map(entry => {
         const outcome = outcomes.find(outcome => outcome.turnId === entry.turnId);
         return {...entry,item:{...entry.item,...(outcome?.startedAt === undefined ? {} : {turnStartedAt:outcome.startedAt}),...(outcome?.completedAt === undefined ? {} : {turnCompletedAt:outcome.completedAt})}};
       });
@@ -1144,6 +1256,8 @@ export class CodexSessionManager {
     if (pending) return pending;
     const request = historyReadScheduler.run(() => this.readSessionItems(sessionId, { limit }));
     this.transcriptReads.set(key, request);
+    // Tasks from before pull requests were tracked are caught up as they are opened.
+    void request.then((items) => { for (const { item } of items) taskPullRequests().note(sessionId, item); }).catch(() => undefined);
     void request.finally(() => {
       if (this.transcriptReads.get(key) === request) this.transcriptReads.delete(key);
     }).catch(() => undefined);
@@ -1321,6 +1435,9 @@ export class CodexSessionManager {
       engine.on("turn/started", (params) => this.handleTurnStarted(params));
       engine.on("turn/completed", (params) => this.handleTurnCompleted(params));
       engine.on("turn/plan/updated", (params) => this.handlePlanUpdated(params));
+      engine.on("thread/tokenUsage/updated", (params) => this.handleTokenUsage(params));
+      engine.on("thread/goal/updated", (params) => this.handleGoalUpdated(params));
+      engine.on("thread/goal/cleared", (params) => this.handleGoalUpdated(params));
       engine.on("thread/status/changed", (params) => this.handleThreadStatus(params));
       engine.on("account/rateLimits/updated", (params) => this.handleRateLimits(params));
       // Notification-style (no request id) approval requests, e.g. when the
@@ -1546,6 +1663,7 @@ export class CodexSessionManager {
       this.namedThreads.add(threadId);
     }
     this.sessions.set(session.id, session);
+    this.collaborationModes.set(threadId, "default");
     this.emit({ type: "session.created", session });
     if (input.prompt) {
       await this.prompt(session.id, input.prompt);
@@ -1554,7 +1672,7 @@ export class CodexSessionManager {
   }
 
   /** Submit a user message to a thread and start a turn. */
-  async prompt(sessionId: string, text: string, opts?: { cwd?: string; model?: string; providerId?: string; effort?: string; images?: string[] }): Promise<CodexSession> {
+  async prompt(sessionId: string, text: string, opts?: { cwd?: string; model?: string; providerId?: string; effort?: string; images?: string[]; mode?: TaskMode }): Promise<CodexSession> {
     await this.start();
     const engine = this.activeEngine();
     let session = this.sessions.get(sessionId);
@@ -1591,6 +1709,7 @@ export class CodexSessionManager {
     let turnId: string | null;
     try {
       await this.loadThread(session, engine, opts);
+      await this.retireMetGoal(session, engine);
       if ((opts?.model && opts.model !== session.model) || (opts?.providerId && opts.providerId !== session.providerId)) {
         // Provider and model are one selection, not two: a model id only means
         // something relative to the provider that serves it. Sending just
@@ -1616,14 +1735,27 @@ export class CodexSessionManager {
       const imageInputs = turnImageInputs(opts?.images);
       if (!promptText && imageInputs.length === 0) throw new Error("text is required");
       turnId = await engine.startTurn({
-        ...codexTurnPermissions(readCodexAccessMode(this.handle.codexHome)),
+        ...taskModePermissions(readCodexAccessMode(this.handle.codexHome), opts?.mode),
         threadId: session.threadId,
         input: [...(promptText ? [{ text: promptText }] : []), ...imageInputs],
         cwd: session.cwd,
         // The composer's thinking level. turn/start applies it to this turn
         // and keeps it for the thread's later turns.
         ...(opts?.effort ? { effort: opts.effort } : {}),
+        ...this.collaborationOverride(session, opts),
       });
+      if (opts?.mode === "goal" && promptText) {
+        // After the turn has started: the message is in the transcript, and the
+        // goal then steers this turn and every one that follows it.
+        // A goal that cannot be set must not fail a turn that is already running.
+        try {
+          const goal = parseTaskGoal(await engine.setGoal({ threadId: session.threadId, objective: text.trim(), status: "active" }));
+          this.emit({ type: "goal.updated", sessionId: session.id, goal });
+        } catch (error) {
+          const reason = error instanceof Error ? error.message : String(error);
+          this.emit({ type: "warning", sessionId: session.id, threadId: session.threadId, message: `Sofia is working on this, but could not keep it as a goal: ${reason}` });
+        }
+      }
     } catch (error) {
       // A failed resume/settings/start is retryable by the user; never leave a
       // task stuck running or hide the original provider/configuration error.
@@ -1642,7 +1774,182 @@ export class CodexSessionManager {
     const session = this.sessions.get(sessionId);
     if (!session) throw new Error(`unknown Sofia task: ${sessionId}`);
     if (!session.turnId || session.status !== "running") return;
-    await this.activeEngine().interruptTurn(session.threadId, session.turnId);
+    await this.interrupt(session.threadId, session.turnId);
+    // The engine only stops the turn it is given. Stop means all of it, so the
+    // workers this task started stop too instead of going on unseen.
+    const working = this.getSubagents(sessionId).filter(child => child.agentStatus === "working");
+    await Promise.allSettled(working.map(child => this.interrupt(child.threadId, child.turnId ?? "unknown")));
+  }
+
+  /**
+   * Stop whatever is running on a thread. A review runs a reviewer turn inside
+   * its own and the engine only stops the turn it names, so when it answers with
+   * another id, that is the one to stop.
+   */
+  private async interrupt(threadId: string, turnId: string): Promise<void> {
+    try {
+      await this.activeEngine().interruptTurn(threadId, turnId);
+    } catch (error) {
+      const active = /expected active turn id \S+ but found [`'"]?([^`'"\s]+)/i.exec(error instanceof Error ? error.message : String(error))?.[1];
+      if (!active) throw error;
+      // Either turn may be the one reported as finished now; accept both.
+      if (this.reviewTurns.has(threadId)) this.reviewTurns.set(threadId, null);
+      await this.activeEngine().interruptTurn(threadId, active);
+    }
+  }
+
+  /**
+   * Plan is sticky in the engine. A thread this process has not prompted yet may
+   * have been left in plan, so its first turn states the mode outright; after
+   * that only a change is sent.
+   */
+  private collaborationOverride(
+    session: CodexSession,
+    opts: { model?: string; effort?: string; mode?: TaskMode } | undefined,
+  ): { collaborationMode?: CollaborationMode } {
+    if (!opts?.mode) return {};
+    const wanted = opts.mode === "plan" ? "plan" : "default";
+    if (this.collaborationModes.get(session.threadId) === wanted && wanted === "default") return {};
+    const model = opts.model ?? session.model;
+    if (!model) {
+      if (wanted === "plan") throw new Error("Choose a model before using Plan.");
+      return {};
+    }
+    this.collaborationModes.set(session.threadId, wanted);
+    return { collaborationMode: collaborationModeFor(opts.mode, model, opts.effort) };
+  }
+
+  /** The loaded thread behind a session, for calls that act on it directly. */
+  private async loadedSession(sessionId: string): Promise<{ session: CodexSession; engine: ManagedCodexEngine }> {
+    await this.start();
+    const session = this.sessions.get(sessionId);
+    if (!session) throw new Error(`unknown Sofia session: ${sessionId}`);
+    const engine = this.activeEngine();
+    await this.loadThread(session, engine);
+    return { session, engine };
+  }
+
+  async getGoal(sessionId: string): Promise<TaskGoal | null> {
+    // Read only: opening a task must not claim its thread from another window.
+    await this.start();
+    const session = this.sessions.get(sessionId);
+    if (!session) return null;
+    const goal = parseTaskGoal(await this.activeEngine().getGoal(session.threadId));
+    this.noteGoal(session.threadId, goal);
+    return goal;
+  }
+
+  /** Pause, resume or reword the goal. */
+  async updateGoal(sessionId: string, change: { objective?: string; status?: "active" | "paused" }): Promise<TaskGoal | null> {
+    const { session, engine } = await this.loadedSession(sessionId);
+    const goal = parseTaskGoal(await engine.setGoal({ threadId: session.threadId, ...change }));
+    this.emit({ type: "goal.updated", sessionId: session.id, goal });
+    return goal;
+  }
+
+  async clearGoal(sessionId: string): Promise<void> {
+    const { session, engine } = await this.loadedSession(sessionId);
+    await engine.clearGoal(session.threadId);
+    this.emit({ type: "goal.updated", sessionId: session.id, goal: null });
+  }
+
+  async compact(sessionId: string): Promise<void> {
+    const { session, engine } = await this.loadedSession(sessionId);
+    if (session.status === "running") throw new Error("This Sofia task is still running. Wait for it to finish before compacting.");
+    await engine.compactThread(session.threadId);
+  }
+
+  async reviewChanges(sessionId: string): Promise<void> {
+    const { session, engine } = await this.loadedSession(sessionId);
+    if (session.status === "running") throw new Error("This Sofia task is still running. Wait for it to finish before asking for a second opinion.");
+    this.reviewTurns.set(session.threadId, null);
+    try {
+      const turnId = await engine.reviewUncommitted(session.threadId);
+      // Absent when the review already finished before this reply was read.
+      if (!turnId || !this.reviewTurns.has(session.threadId)) return;
+      this.reviewTurns.set(session.threadId, turnId);
+      session.turnId = turnId;
+      session.status = "running";
+      // Clients time the turn from this stamp; a stale one counts the idle gap.
+      session.updated = new Date().toISOString();
+      this.emit({ type: "session.updated", session: { ...session } });
+    } catch (error) {
+      this.reviewTurns.delete(session.threadId);
+      throw error;
+    }
+  }
+
+  /** Take back (or put back) exactly what one turn changed. */
+  async undoTurnChanges(sessionId: string, turnId: string, options?: { redo?: boolean; path?: string }): Promise<{ files: number }> {
+    const session = this.sessions.get(sessionId);
+    if (session?.status === "running") throw new Error("This Sofia task is still running. Stop it before undoing changes.");
+    return await this.turnChanges.undo(sessionId, turnId, options);
+  }
+
+  /** Commit only the files one turn changed. */
+  async commitTurnChanges(sessionId: string, turnId: string, message: string): Promise<{ files: number; commit: string }> {
+    if (this.sessions.get(sessionId)?.status === "running") throw new Error("This Sofia task is still running. Wait for it to finish before committing.");
+    return await this.turnChanges.commit(sessionId, turnId, message);
+  }
+
+  private handleGoalUpdated(params: unknown): void {
+    if (!isRecord(params) || typeof params.threadId !== "string") return;
+    const session = this.sessionFor(params.threadId);
+    if (!session) return;
+    const goal = parseTaskGoal(params.goal);
+    this.noteGoal(session.threadId, goal);
+    this.emit({ type: "goal.updated", sessionId: session.id, goal });
+  }
+
+  private handleTokenUsage(params: unknown): void {
+    if (!isRecord(params) || typeof params.threadId !== "string" || !isRecord(params.tokenUsage)) return;
+    const session = this.sessionFor(params.threadId);
+    const { last, modelContextWindow } = params.tokenUsage;
+    if (!session || !isRecord(last) || typeof last.totalTokens !== "number") return;
+    this.emit({
+      type: "context.updated",
+      sessionId: session.id,
+      contextTokens: last.totalTokens,
+      contextWindow: typeof modelContextWindow === "number" ? modelContextWindow : null,
+    });
+  }
+
+  private readonly usageReader = new TaskUsageReader();
+
+  /** This task's context, and everything it and its subagents have used. */
+  async getUsage(sessionId: string): Promise<TaskUsage | null> {
+    await this.start();
+    const session = this.sessions.get(sessionId);
+    if (!session) return null;
+    const read = async (task: CodexSession) => {
+      const path = task.rolloutPath ?? this.findRolloutPath(task.threadId);
+      return path ? this.usageReader.read(path) : null;
+    };
+    const own = await read(session);
+    if (!own) return null;
+    const helpers = await Promise.all([...this.sessions.values()].filter((task) => task.parentSessionId === sessionId).map(read));
+    const used = helpers.filter((usage) => usage !== null);
+    return {
+      ...own,
+      totalTokens: used.reduce((sum, usage) => sum + usage.totalTokens, own.totalTokens),
+      models: [...own.models, ...used.flatMap((usage) => usage.models)],
+    };
+  }
+
+  private noteGoal(threadId: string, goal: TaskGoal | null): void {
+    if (goal?.status === "complete") this.metGoals.add(threadId);
+    else this.metGoals.delete(threadId);
+  }
+
+  /** A met goal is news once. The next message starts something else. */
+  private async retireMetGoal(session: CodexSession, engine: ManagedCodexEngine): Promise<void> {
+    if (!this.metGoals.delete(session.threadId)) return;
+    try {
+      await engine.clearGoal(session.threadId);
+      this.emit({ type: "goal.updated", sessionId: session.id, goal: null });
+    } catch {
+      // Only a label is left behind; it must not cost the user their message.
+    }
   }
 
   /** Steer an in-flight turn with a follow-up message (turn/steer). */
@@ -1933,7 +2240,7 @@ export class CodexSessionManager {
     const session = this.sessions.get(sessionId);
     if (!session) return;
     if (session.status === "running" && session.turnId) {
-      await this.activeEngine().interruptTurn(session.threadId, session.turnId);
+      await this.interrupt(session.threadId, session.turnId);
     }
     // Delete the persisted thread in the codex engine, not just the in-memory
     // session, so it doesn't re-import on the next loadExistingThreads. A
@@ -1957,8 +2264,10 @@ export class CodexSessionManager {
 
   private handleItemStarted(params: unknown): void {
     const { threadId, item, turnId } = params as { threadId?: string; item?: Record<string, unknown>; turnId?: string };
+    if (isRecord(item)) this.noteSubagentActivity(threadId ?? "", item);
     const session = this.sessionFor(threadId ?? "");
     if (!session) return;
+    if (isRecord(item)) this.registerSubagent(session, item);
     const itemType = typeof item?.type === "string" ? item.type : "unknown";
     if (itemType === "commandExecution" && isRecord(item)) {
       const process = this.backgroundProcessFromItem(item);
@@ -2062,6 +2371,10 @@ export class CodexSessionManager {
     const session = this.sessionFor(threadId ?? "");
     if (!session) return;
     const itemType = typeof item?.type === "string" ? item.type : "unknown";
+    if (isRecord(item)) {
+      this.registerSubagent(session, item);
+      taskPullRequests().note(session.id, item);
+    }
     let processExited = false;
     if (itemType === "commandExecution" && isRecord(item)) {
       const itemId = typeof item.id === "string" ? item.id : "";
@@ -2116,6 +2429,10 @@ export class CodexSessionManager {
     if (!isRecord(params) || !isRecord(params.turn) || typeof params.turn.id !== "string") return;
     const session = this.sessionFor(typeof params.threadId === "string" ? params.threadId : "");
     if (!session) return;
+    // A review runs a reviewer turn inside its own turn and only the outer one
+    // completes. Adopting the inner id would leave the task running forever.
+    const reviewTurnId = this.reviewTurns.get(session.threadId);
+    if (reviewTurnId && reviewTurnId !== params.turn.id) return;
     session.turnId = params.turn.id;
     session.status = "running";
     session.updated = new Date().toISOString();
@@ -2172,7 +2489,9 @@ export class CodexSessionManager {
     const tid = threadId ?? thread_id ?? "";
     const session = this.sessionFor(tid);
     if (!session) return;
-    if (turn?.id && session.turnId && turn.id !== session.turnId) return;
+    const reviewIdPending = this.reviewTurns.get(tid) === null;
+    if (turn?.id && session.turnId && turn.id !== session.turnId && !reviewIdPending) return;
+    this.reviewTurns.delete(tid);
     const completedTurnId = turn?.id ?? session.turnId;
     session.updated = new Date().toISOString();
     session.status = turn?.status === "failed" || turn?.error || error ? "error" : "idle";

@@ -1,6 +1,7 @@
 // Maps the engine runtime provider map (the same data the UI model picker
 // uses) to a codex `config.toml` that the bundled codex engine can consume.
 // Additive — engine provider storage is untouched.
+import { delegationPolicy } from "./delegation.js";
 import {
   ENGINE_FEATURES,
   resolveEngineFeatureEnabled,
@@ -146,6 +147,7 @@ function tomlString(value: string): string {
 export function applyEngineCapabilitiesToml(
   toml: string,
   overrides?: EngineFeatureOverrides | null,
+  delegation?: unknown,
 ): string {
   let next = toml;
   const features: string[] = [];
@@ -156,10 +158,18 @@ export function applyEngineCapabilitiesToml(
       next = upsertTopLevelBool(next, `tools.${feature.key}`, "enabled", true);
       continue;
     }
-    features.push(`${feature.key} = true`);
+    // The rule for when to delegate travels with the switch that allows it.
+    features.push(feature.key === "multi_agent_v2"
+      ? `${feature.key} = { enabled = true, multi_agent_mode_hint_text = ${JSON.stringify(delegationPolicy(delegation))} }`
+      : `${feature.key} = true`);
   }
   if (features.length > 0) {
     next = upsertTopLevelKeys(next, "features", features);
+  }
+  // Without this the engine falls back to its older subagent tools, or to the
+  // ones the model asks for, and "off" would not be off.
+  if (!resolveEngineFeatureEnabled("multi_agent_v2", overrides)) {
+    next = upsertTopLevelBool(next, "agents", "enabled", false);
   }
   return next;
 }
