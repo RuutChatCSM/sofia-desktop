@@ -1145,10 +1145,7 @@ function CapabilityRunRow({ service, past, items, sessionId }: { service: string
           {running ? <LoaderCircle aria-hidden="true" className="size-3.5 shrink-0 animate-spin" /> : <Icon aria-hidden="true" className="size-3.5 shrink-0" />}
           <span className={cn("truncate", running && "ow-text-shimmer")}>{label}</span>
           {failed ? (
-            <span className="flex shrink-0 items-center gap-1 text-xs text-red-11">
-              <CircleAlert aria-hidden="true" className="size-3" />
-              {failed} failed
-            </span>
+            <span className="shrink-0 text-xs text-studio-faint">{failed} failed</span>
           ) : null}
           <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground/70 transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none" />
         </CollapsibleTrigger>
