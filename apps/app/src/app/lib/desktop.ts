@@ -505,6 +505,16 @@ export async function getDesktopFileIcon(target: string, size?: "small" | "norma
   return invokeElectronHelper("__getFileIcon", target, size);
 }
 
+/** A picture of the document itself, or null where the system can't draw one. */
+export async function getDesktopFileThumbnail(target: string, width?: number): Promise<string | null> {
+  return invokeElectronHelper("__getFileThumbnail", target, width);
+}
+
+/** Opens the macOS share sheet; false when the file is gone. */
+export async function shareDesktopFile(target: string): Promise<boolean> {
+  return invokeElectronHelper("__shareFile", target);
+}
+
 export async function applyBrandAppName(appName: string | null): Promise<string> {
   const result = await invokeElectronHelper("__applyBrandAppName", appName);
   return result.appName;

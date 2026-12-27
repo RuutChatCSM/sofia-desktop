@@ -1,5 +1,5 @@
 import type { RecordedTurnChanges } from "@/app/lib/codex-session";
-import { changeSetFromRepository } from "./change-set-source";
+import { changeSetFromFolder, changeSetFromRepository } from "./change-set-source";
 import { create } from "zustand";
 
 import { turnChangeSetId, type TurnChangeSet } from "./turn-change-set";
@@ -83,6 +83,10 @@ export function selectTurnChangeSet(
 }
 
 export function restoreRecordedTurnChanges(record: RecordedTurnChanges): void {
+  if (record.folder) {
+    useChangeSetStore.getState().upsert(changeSetFromFolder(record, record.folder));
+    return;
+  }
   useChangeSetStore.getState().upsert(changeSetFromRepository({
     sessionId: record.sessionId, turnId: record.turnId, startedAt: record.startedAt,
     finalizedAt: record.finalizedAt, baseline: null, snapshot: record.snapshot,

@@ -94,9 +94,9 @@ function classifyOpenTarget(value: string, kind: OpenTargetKind): OpenTargetPrev
   if (kind === "url") return "browser";
   const ext = extname(value);
   if ([".md", ".markdown", ".mdx"].includes(ext)) return "markdown";
-  if ([".csv", ".tsv", ".xlsx", ".xls", ".ods"].includes(ext)) return "sheet";
-  if ([".ppt", ".pptx", ".pptm", ".pot", ".potx", ".odp", ".key", ".sxi"].includes(ext)) return "slides";
-  if (ext === ".docx") return "document";
+  if ([".csv", ".tsv", ".xlsx", ".xls", ".xlsm", ".ods"].includes(ext)) return "sheet";
+  if ([".ppt", ".pptx", ".pptm", ".pot", ".potx", ".odp", ".key", ".ppsx", ".sxi"].includes(ext)) return "slides";
+  if ([".docx", ".docm", ".dotx", ".doc", ".odt", ".pages", ".rtf"].includes(ext)) return "document";
   if ([".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"].includes(ext)) return "image";
   if (ext === ".pdf") return "pdf";
   if ([".html", ".htm"].includes(ext)) return "html";

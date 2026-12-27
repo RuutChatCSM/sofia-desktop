@@ -63,7 +63,8 @@ import { toolImagesFor } from "@/lib/tool-images"
 import { useMessageList, useSessionErrorMessage } from "@/components/chat/message-list-provider"
 import { useArtifacts, useOpenArtifactPath } from "@/lib/artifacts"
 import { changeSetFromToolHints } from "@/react-app/domains/session/changes/change-set-from-messages"
-import { TurnChangeSetCard } from "@/react-app/domains/session/changes/turn-change-set-card"
+import { TurnOutcome } from "@/react-app/domains/session/changes/turn-results-card"
+import { mergeFolderWithHints } from "@/react-app/domains/session/changes/change-set-source"
 import {
   selectLatestChangeSetForSession,
   selectTurnChangeSet,
@@ -1489,7 +1490,8 @@ function MessageGroup({
   // like from the working tree, and letting that empty set win hid the card for a
   // turn that plainly changed files; the hints are better than nothing there.
   const changeSet =
-    repoChangeSet?.source === "git" && changeSetFiles(repoChangeSet).length > 0 ? repoChangeSet : hintChangeSet
+    repoChangeSet?.source === "git" && changeSetFiles(repoChangeSet).length > 0 ? repoChangeSet
+      : repoChangeSet?.folder ? mergeFolderWithHints(repoChangeSet, hintChangeSet) : hintChangeSet
   // Keyed by content, not object identity: the hint set is rebuilt on every
   // render, and depending on the object made this effect (and therefore a store
   // write, and therefore a render) fire forever.
@@ -1751,7 +1753,7 @@ function MessageGroup({
           it rewrites itself on every edit. It belongs to the settled turn. */}
       {changeSet && !isLiveGroup && proseItems.length > 0 && !turnContinuesLater ? (
         <div className="mx-auto w-full max-w-[720px] px-2 md:px-6">
-          <TurnChangeSetCard
+          <TurnOutcome
             changeSet={changeSet}
             onUndo={!readOnly && changeSet.source === "git" && changeSet.turnId ? () => void undoTurn(sessionId, changeSet.turnId) : undefined}
             onReviewFile={(path) => openChanges(sessionId, changeSet.id, path)}

@@ -113,6 +113,8 @@ export type TurnChangeSet = {
    * never be presented as "Last turn +A −D". Undefined means attributed.
    */
   attributed?: boolean;
+  /** Read from a folder without git: the files are certain, their contents are not. */
+  folder?: boolean;
 };
 
 /**
