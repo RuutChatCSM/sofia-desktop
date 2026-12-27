@@ -26,8 +26,14 @@ function useOpenedTask(client: CodexSessionClient | null, activeSessionId: strin
   const activeSessionKnown = useCodexSessionStore((state) =>
     Boolean(activeSessionId && state.sessions[activeSessionId]),
   );
+  // Another project's engine has no history for this task; the page moves to
+  // the owner, and it is read there.
+  const elsewhere = useCodexSessionStore((state) => {
+    const owner = activeSessionId ? state.sessions[activeSessionId]?.session.workspaceId : undefined;
+    return Boolean(owner && displayWorkspaceId && owner !== displayWorkspaceId);
+  });
   useEffect(() => {
-    if (!client || !activeSessionKnown || !activeSessionId?.startsWith("codex-")) return;
+    if (!client || !activeSessionKnown || elsewhere || !activeSessionId?.startsWith("codex-")) return;
     useCodexSessionStore.getState().noteSessionOpened(activeSessionId);
     const entry = useCodexSessionStore.getState().sessions[activeSessionId];
     const workspaceId = displayWorkspaceId ?? entry?.session.workspaceId;
@@ -36,7 +42,7 @@ function useOpenedTask(client: CodexSessionClient | null, activeSessionId: strin
     // Opening a task reconciles background processes: the renderer's cache is
     // transient, the server registry is authoritative.
     void refreshBackgroundProcesses(activeSessionId);
-  }, [activeSessionId, activeSessionKnown, client, displayWorkspaceId]);
+  }, [activeSessionId, activeSessionKnown, client, displayWorkspaceId, elsewhere]);
 }
 
 /**

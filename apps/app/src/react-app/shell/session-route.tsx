@@ -543,6 +543,21 @@ export function SessionRoute() {
       navigate(workspaceSessionRoute(selectedWorkspaceId,codexEngine.parentSessionId),{replace:true});
     }
   },[codexEngine.parentSessionId,selectedWorkspaceId,selectedSessionId,navigate]);
+  // Only the project a task belongs to can read it. A restored or shared address
+  // that pairs it with another project showed a blank page; follow the task,
+  // once, after this project has said which tasks are its own.
+  const taskOwnerId = useCodexSessionStore((state) => (selectedSessionId ? state.sessions[selectedSessionId]?.session.workspaceId ?? null : null));
+  const followedTasksRef = useRef(new Set<string>());
+  useEffect(() => {
+    if (!selectedSessionId || !taskOwnerId || taskOwnerId === selectedWorkspaceId || codexEngine.sessionListStatus !== "ready") return;
+    if (!workspaces.some((workspace) => workspace.id === taskOwnerId)) return;
+    const key = `${selectedWorkspaceId}:${selectedSessionId}`;
+    if (followedTasksRef.current.has(key)) return;
+    followedTasksRef.current.add(key);
+    setLegacySelectedWorkspaceId(taskOwnerId);
+    writeActiveWorkspaceId(taskOwnerId);
+    navigateToWorkspaceSession(taskOwnerId, selectedSessionId, { replace: true });
+  }, [codexEngine.sessionListStatus, navigateToWorkspaceSession, selectedSessionId, selectedWorkspaceId, setLegacySelectedWorkspaceId, taskOwnerId, workspaces]);
   usePullRequestUpdates(selectedWorkspaceEndpoint?.client ?? null);
   const codexApprovals = useCodexApprovals(
     codexEngine.enabled ? codexEngine.client : null,

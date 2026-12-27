@@ -553,6 +553,9 @@ export class ManagedCodexEngine {
     limit?: number;
     sourceKinds?: string[];
     archived?: boolean;
+    /** Read the engine's index alone. Without it every page re-reads all saved
+     * history on disk, which takes seconds once there is a lot of it. */
+    useStateDbOnly?: boolean;
   }): Promise<Array<Record<string, unknown>>> {
     const threads: Array<Record<string, unknown>> = [];
     const cursors = new Set<string>();
@@ -564,6 +567,7 @@ export class ManagedCodexEngine {
         ...(params?.limit ? { limit: params.limit } : {}),
         ...(params?.sourceKinds ? { sourceKinds: params.sourceKinds } : {}),
         ...(params?.archived !== undefined ? { archived: params.archived } : {}),
+        ...(params?.useStateDbOnly ? { useStateDbOnly: true } : {}),
         ...(cursor ? { cursor } : {}),
       });
       const payload = result as { data?: Array<Record<string, unknown>>; nextCursor?: string | null };

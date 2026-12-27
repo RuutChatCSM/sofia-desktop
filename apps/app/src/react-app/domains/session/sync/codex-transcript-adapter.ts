@@ -506,6 +506,24 @@ export async function ensureCodexTranscriptCached(
     if (entry.canonicalReady) return;
   }
   await restoreCodexSessionItems(client, workspaceId, sessionId);
+  void retryBlankTranscript(client, workspaceId, sessionId);
+}
+
+/**
+ * A read can fail, or be dropped because a newer one replaced it and was then
+ * cancelled. Either way the task would stay blank, so ask again.
+ */
+async function retryBlankTranscript(client: CodexSessionClient, workspaceId: string, sessionId: string): Promise<void> {
+  for (const delay of [1_500, 5_000]) {
+    const isBlank = () => {
+      const entry = useCodexSessionStore.getState().sessions[sessionId];
+      return Boolean(entry && !entry.canonicalReady && entry.items.length === 0 && entry.session.workspaceId === workspaceId);
+    };
+    if (!isBlank()) return;
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    if (!isBlank()) return;
+    await restoreCodexSessionItems(client, workspaceId, sessionId);
+  }
 }
 
 /** Recover durable history after an event-stream gap without clearing visible items. */

@@ -2366,6 +2366,12 @@ export function SessionSurface(props: SessionSurfaceProps) {
     const title = state.sessions[props.sessionId]?.session.title;
     return title !== undefined && isGeneratedSessionTitle(title);
   });
+  // The task list, and then this task's history, may still be on their way.
+  const historyLoading = useCodexSessionStore((state) => {
+    if (!props.sessionId.startsWith("codex-")) return false;
+    const entry = state.sessions[props.sessionId];
+    return !entry || (!entry.canonicalReady && entry.items.length === 0 && !entry.warning && !isGeneratedSessionTitle(entry.session.title));
+  }) && renderedMessages.length === 0 && effectiveActivityStatus === "idle" && !error;
   const blank = !dockVariant && untitled && Boolean(snapshot) && renderedMessages.length === 0 && effectiveActivityStatus === "idle" && !error;
   useEffect(() => {
     if (!blank) return;
@@ -2485,11 +2491,10 @@ export function SessionSurface(props: SessionSurfaceProps) {
                 onOpenModelPicker={handleOpenModelPicker}
               />
             ) : null}
-            {showDelayedLoading && pendingSessionLoad ? (
-              <div className="px-6 py-16">
-                <div className="mx-auto max-w-sm rounded-3xl border border-dls-border bg-dls-hover/60 px-8 py-10 text-center">
-                  <div className="text-sm text-dls-secondary">Opening session…</div>
-                </div>
+            {historyLoading || (showDelayedLoading && pendingSessionLoad) ? (
+              <div role="status" className="flex animate-in items-center justify-center gap-2 py-24 text-[13px] text-studio-muted fade-in fill-mode-both delay-300">
+                <span className="sofia-orbit" aria-hidden="true" />
+                Opening task…
               </div>
             ) : (snapshotQuery.isError || error) && !snapshot && renderedMessages.length === 0 ? (
               <div className="px-6 py-8">

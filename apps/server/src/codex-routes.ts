@@ -425,6 +425,8 @@ export function registerCodexRoutes(options: RegisterCodexRoutesOptions): void {
     // The engine pages ~100 items at a time; the manager follows the cursors so
     // opening a task shows its whole transcript, not just the beginning.
     const items = await sofiaRequest(() => manager.getSessionItems(ctx.params.sessionId, { limit: MAX_TRANSCRIPT_ITEMS }));
+    // "No messages" and "no such task" must not look the same to the app.
+    if (items.length === 0 && manager.getSession && !manager.getSession(ctx.params.sessionId)) throw notFound("This task's history could not be found.");
     const plan = await sofiaRequest(() => manager.getSessionPlan(ctx.params.sessionId));
     return jsonResponse({ ok: true, parentSessionId: manager.getSession?.(ctx.params.sessionId)?.parentSessionId, subagentSessions: manager.getSubagents?.(ctx.params.sessionId), items, changes: await manager.getTurnChanges(ctx.params.sessionId), plan, outcomes: await manager.getTurnOutcomes?.(ctx.params.sessionId) ?? [] });
   });
