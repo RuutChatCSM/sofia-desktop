@@ -69,8 +69,22 @@ test("Chromium certificate verification success delegates", async () => {
 
 test("authority-invalid chain anchored by configured CA is accepted", async () => {
   const fixture = await certificateFixture();
-  const keyUsage = new X509Certificate(fixture.leaf).keyUsage;
+  const leaf = new X509Certificate(fixture.leaf);
+  const root = new X509Certificate(fixture.root);
+  const keyUsage = leaf.keyUsage;
   assert.ok(keyUsage?.some((usage) => usage === "1.3.6.1.5.5.7.3.1" || /server ?auth/i.test(usage)));
+  // Which openssl signs the fixture varies by machine, so say what it got wrong
+  // rather than only that the chain was rejected.
+  const now = Date.now();
+  assert.deepEqual({
+    rootIsCa: root.ca,
+    issued: leaf.checkIssued(root),
+    signed: leaf.verify(root.publicKey),
+    host: leaf.checkHost("enterprise.test"),
+    started: Date.parse(leaf.validFrom) <= now,
+    unexpired: now <= Date.parse(leaf.validTo),
+  }, { rootIsCa: true, issued: true, signed: true, host: "enterprise.test", started: true, unexpired: true },
+  `openssl: ${execFileSync("openssl", ["version"], { encoding: "utf8" }).trim()}, leaf ${leaf.validFrom} to ${leaf.validTo}, now ${new Date(now).toISOString()}`);
   const proc = createSystemCaCertificateVerifyProc([fixture.root]);
   assert.equal(await verifyCertificate(proc, {
     verificationResult: "net::ERR_CERT_AUTHORITY_INVALID",
