@@ -1,4 +1,5 @@
 /** @jsxImportSource react */
+import { DOCS_URL } from "@/app/lib/feedback";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { SOFIA_CLOUD_AVAILABLE } from "@/app/cloud-availability";
@@ -55,7 +56,6 @@ import {
   useSofiaModelsPromoEligibility,
 } from "../../cloud/sofia-models-promo";
 
-const DOCS_URL = "https://sofia.ruut.chat/docs";
 const BOOT_STARTED_AT = Date.now();
 const INITIALIZING_MS = 15_000;
 

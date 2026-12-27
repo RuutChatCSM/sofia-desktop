@@ -100,15 +100,6 @@
       "override": null
     },
     {
-      "host": "discord.gg",
-      "kind": "link-only",
-      "components": ["renderer"],
-      "purpose": "Community link from Settings.",
-      "requirement": "optional",
-      "blockedEffect": "The Discord community link will not open.",
-      "override": null
-    },
-    {
       "host": "ghcr.io",
       "kind": "subprocess",
       "components": ["den"],
@@ -121,7 +112,7 @@
       "host": "github.com",
       "kind": "fetched",
       "components": ["desktop", "installer", "renderer", "server"],
-      "purpose": "Desktop installer and updater release URLs, GitHub issue links, and GitHub plugin source URLs.",
+      "purpose": "Desktop installer and updater release URLs, GitHub issue and feedback links, and GitHub plugin source URLs.",
       "requirement": "required-in-practice",
       "blockedEffect": "Desktop install/update downloads cannot start; GitHub issue and plugin-source links may not open.",
       "override": null
@@ -259,15 +250,6 @@
       "purpose": "Ollama download and library links in local model settings.",
       "requirement": "optional",
       "blockedEffect": "Users cannot open Ollama download/library links from the settings UI; local Ollama traffic remains loopback.",
-      "override": null
-    },
-    {
-      "host": "sofia.dev",
-      "kind": "link-only",
-      "components": ["renderer"],
-      "purpose": "Documentation and feedback links in the command palette.",
-      "requirement": "optional",
-      "blockedEffect": "Those external support links will not open.",
       "override": null
     },
     {
@@ -466,6 +448,105 @@
       "purpose": "Sofia-hosted model catalog, tried before models.dev.",
       "requirement": "optional",
       "blockedEffect": "The catalog falls back to models.dev.",
+      "override": null
+    },
+    {
+      "host": "ai.todoist.net",
+      "kind": "fetched",
+      "components": ["renderer", "server"],
+      "purpose": "Optional app connection offered in the Library; reached only after the user connects it.",
+      "requirement": "opt-in",
+      "blockedEffect": "That app cannot be connected to Sofia.",
+      "override": null
+    },
+    {
+      "host": "mcp.airtable.com",
+      "kind": "fetched",
+      "components": ["renderer", "server"],
+      "purpose": "Optional app connection offered in the Library; reached only after the user connects it.",
+      "requirement": "opt-in",
+      "blockedEffect": "That app cannot be connected to Sofia.",
+      "override": null
+    },
+    {
+      "host": "mcp.atlassian.com",
+      "kind": "fetched",
+      "components": ["renderer", "server"],
+      "purpose": "Optional app connection offered in the Library; reached only after the user connects it.",
+      "requirement": "opt-in",
+      "blockedEffect": "That app cannot be connected to Sofia.",
+      "override": null
+    },
+    {
+      "host": "mcp.cal.com",
+      "kind": "fetched",
+      "components": ["renderer", "server"],
+      "purpose": "Optional app connection offered in the Library; reached only after the user connects it.",
+      "requirement": "opt-in",
+      "blockedEffect": "That app cannot be connected to Sofia.",
+      "override": null
+    },
+    {
+      "host": "mcp.canva.com",
+      "kind": "fetched",
+      "components": ["renderer", "server"],
+      "purpose": "Optional app connection offered in the Library; reached only after the user connects it.",
+      "requirement": "opt-in",
+      "blockedEffect": "That app cannot be connected to Sofia.",
+      "override": null
+    },
+    {
+      "host": "mcp.clickup.com",
+      "kind": "fetched",
+      "components": ["renderer", "server"],
+      "purpose": "Optional app connection offered in the Library; reached only after the user connects it.",
+      "requirement": "opt-in",
+      "blockedEffect": "That app cannot be connected to Sofia.",
+      "override": null
+    },
+    {
+      "host": "mcp.gamma.app",
+      "kind": "fetched",
+      "components": ["renderer", "server"],
+      "purpose": "Optional app connection offered in the Library; reached only after the user connects it.",
+      "requirement": "opt-in",
+      "blockedEffect": "That app cannot be connected to Sofia.",
+      "override": null
+    },
+    {
+      "host": "mcp.granola.ai",
+      "kind": "fetched",
+      "components": ["renderer", "server"],
+      "purpose": "Optional app connection offered in the Library; reached only after the user connects it.",
+      "requirement": "opt-in",
+      "blockedEffect": "That app cannot be connected to Sofia.",
+      "override": null
+    },
+    {
+      "host": "mcp.miro.com",
+      "kind": "fetched",
+      "components": ["renderer", "server"],
+      "purpose": "Optional app connection offered in the Library; reached only after the user connects it.",
+      "requirement": "opt-in",
+      "blockedEffect": "That app cannot be connected to Sofia.",
+      "override": null
+    },
+    {
+      "host": "mcp.monday.com",
+      "kind": "fetched",
+      "components": ["renderer", "server"],
+      "purpose": "Optional app connection offered in the Library; reached only after the user connects it.",
+      "requirement": "opt-in",
+      "blockedEffect": "That app cannot be connected to Sofia.",
+      "override": null
+    },
+    {
+      "host": "mcp.zapier.com",
+      "kind": "fetched",
+      "components": ["renderer", "server"],
+      "purpose": "Optional app connection offered in the Library; reached only after the user connects it.",
+      "requirement": "opt-in",
+      "blockedEffect": "That app cannot be connected to Sofia.",
       "override": null
     }
   ]

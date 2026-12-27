@@ -1,4 +1,5 @@
 /** @jsxImportSource react */
+import { buildFeedbackUrl, DOCS_URL } from "@/app/lib/feedback";
 import {
   useEffect,
   useMemo,
@@ -276,7 +277,7 @@ export function CommandPalette(props: CommandPaletteProps) {
       meta: t("session.cmd_settings_meta"),
       action: () => {
         props.onClose();
-        openUrl("https://sofia.dev/docs");
+        openUrl(DOCS_URL);
       },
     },
     {
@@ -285,7 +286,7 @@ export function CommandPalette(props: CommandPaletteProps) {
       meta: t("session.cmd_settings_meta"),
       action: () => {
         props.onClose();
-        openUrl("https://sofia.dev/feedback");
+        openUrl(buildFeedbackUrl({ entrypoint: "command-palette" }));
       },
     },
     {
