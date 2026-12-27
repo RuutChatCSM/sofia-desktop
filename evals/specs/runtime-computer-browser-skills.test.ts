@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,9 +11,23 @@ import { cursorPath } from '../../apps/server/src/browser-cursor.mjs';
 test('runtime skills follow registered tools and document actual Sofia control semantics',async({evidence})=>{
   const home=await mkdtemp(join(tmpdir(),'sofia-runtime-skill-proof-'));onTestFinished(()=>rm(home,{recursive:true,force:true}));
   const servers=configuredCodexMcpServers({'computer-use':{type:'local',command:['helper','mcp']},node_repl:{type:'local',command:['node','repl']}},[]);
+  // The native "Sofia Computer Use.app" helper is a gitignored macOS build
+  // output (apps/desktop/scripts/prepare-computer-use-helper.mjs), so a clean
+  // checkout cannot assume it. Prove each resolution branch instead: a native
+  // binary runs directly, a JS adapter runs under the app's Node, and with
+  // nothing pinned or built the bundled handsfree adapter is used.
+  const pinned=process.env.SOFIA_COMPUTER_USE_BINARY;
+  onTestFinished(()=>{if(pinned===undefined)delete process.env.SOFIA_COMPUTER_USE_BINARY;else process.env.SOFIA_COMPUTER_USE_BINARY=pinned;});
+  const nativeHelper='/Applications/Sofia.app/Contents/Resources/helpers/Sofia Computer Use.app/Contents/MacOS/ComputerUse';
+  process.env.SOFIA_COMPUTER_USE_BINARY=nativeHelper;
+  expect(resolveComputerUseInvocation()).toEqual({command:nativeHelper,args:['mcp'],env:{}});
+  process.env.SOFIA_COMPUTER_USE_BINARY='/opt/adapter/computer-use.mjs';
+  expect(resolveComputerUseInvocation()).toEqual({command:process.execPath,args:['/opt/adapter/computer-use.mjs','mcp'],env:{ELECTRON_RUN_AS_NODE:'1'}});
+  delete process.env.SOFIA_COMPUTER_USE_BINARY;
+  const bundledHelper=join(import.meta.dirname,'../../apps/desktop/resources/helpers/Sofia Computer Use.app/Contents/MacOS/ComputerUse');
   const invocation=resolveComputerUseInvocation();
-  expect(invocation?.command).toContain("Sofia Computer Use.app/Contents/MacOS/ComputerUse");
-  expect(invocation?.args).toEqual(["mcp"]);
+  if(existsSync(bundledHelper))expect(invocation).toEqual({command:bundledHelper,args:['mcp'],env:{}});
+  else expect(invocation).toEqual({command:process.execPath,args:[join(import.meta.dirname,'../../packages/handsfree/bin/sofia-handsfree-computer-use.mjs'),'mcp'],env:{ELECTRON_RUN_AS_NODE:'1'}});
   const installed=await codexRuntimeSkillsFor(home,servers);
   expect(installed).toHaveLength(2);
   const computer=await readFile(join(home,'skills/computer-use/SKILL.md'),'utf8');
