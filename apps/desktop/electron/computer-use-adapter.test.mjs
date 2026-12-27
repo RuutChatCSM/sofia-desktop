@@ -6,7 +6,8 @@ import { createComputerUse, parseCombo, rematch, TOOLS } from "./computer-use-ad
 const window = { pid: 7, window_id: 70, app_name: "Orders.exe", title: "Order Form", bounds: { x: 100, y: 50, width: 800, height: 600 }, z_index: 2 };
 const other = { pid: 8, window_id: 80, app_name: "Mail.exe", title: "Inbox", bounds: { x: 0, y: 0, width: 400, height: 300 }, z_index: 1 };
 
-/** A driver whose app we control: `on` handles actions, `state.elements` is what it shows. */
+/** A driver whose app we control: `on` handles actions, `state.elements` is what it shows.
+ * @param {{ elements?: any[], on?: (name: string, input: any, state: any) => any, windows?: any[] }} options */
 function setup({ elements, on = () => ({}), windows = [window, other] } = {}) {
   let reading = 0;
   const state = {
