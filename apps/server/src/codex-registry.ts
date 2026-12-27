@@ -21,6 +21,7 @@ import {
 import { codexConfigTomlFromEngineConfig, readCodexEngineConfig } from "./codex-providers.js";
 import { applyLocalMemoryToml } from "./codex-memory-config.js";
 import { pickDefaultCodexProvider } from "./codex-config.js";
+import { bundledSkillRoots } from "./bundled-skills.js";
 import { sharedCodexSkillRoots } from "./codex-skill-roots.js";
 import {
   codexDirectToolNamespacesToml,
@@ -153,7 +154,7 @@ export async function codexEngineHandleForConfig(config: ServerConfig, workspace
   // thread/start and thread/resume reload config from disk. Keep managers alive:
   // replacing them drops active turns, fresh threads and SSE subscriptions.
   const runtimeConfig = await readEffectiveRuntimeWorkspaceEngineConfig(config, workspaceId);
-  const skillRoots = sharedCodexSkillRoots(runtimeConfig, process.env.REAL_HOME?.trim() || homedir());
+  const skillRoots = [...bundledSkillRoots(), ...sharedCodexSkillRoots(runtimeConfig, process.env.REAL_HOME?.trim() || homedir())];
   return { bin: resolver.path, cwd, codexHome: home, skillRoots, env: { SOFIA_APP_CONFIG_FILE: configFile } };
 }
 
