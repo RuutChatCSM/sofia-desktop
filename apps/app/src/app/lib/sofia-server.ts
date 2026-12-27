@@ -1,3 +1,4 @@
+import type { AutomationModel, AutomationSchedule } from "@sofia/types/automations";
 import type { PullRequest, RepositoryState } from "./codex-session";
 import type { Message, Part, Session, Todo } from "@/app/lib/engine-types";
 import type { ProviderWireApi } from "@/app/utils/providers";
@@ -2284,6 +2285,20 @@ export function createSofiaServerClient(options: { baseUrl: string; token?: stri
     listPullRequests: () =>
       requestJson<{ ok: boolean; pullRequests: PullRequest[] }>(baseUrl, "/pull-requests", { token, hostToken, timeoutMs: 30_000 }),
 
+    listLocalAutomations: () =>
+      requestJson<{ ok: boolean; automations: LocalAutomation[] }>(baseUrl, "/automations", { token, hostToken }),
+    createLocalAutomation: (body: LocalAutomationInput) =>
+      requestJson<{ ok: boolean }>(baseUrl, "/automations", { token, hostToken, method: "POST", body }),
+    updateLocalAutomation: (id: string, body: Partial<LocalAutomationInput> & { enabled?: boolean }) =>
+      requestJson<{ ok: boolean }>(baseUrl, `/automations/${encodeURIComponent(id)}`, { token, hostToken, method: "PATCH", body }),
+    deleteLocalAutomation: (id: string) =>
+      requestJson<{ ok: boolean }>(baseUrl, `/automations/${encodeURIComponent(id)}`, { token, hostToken, method: "DELETE" }),
+    // Starting a run may have to start the project's engine first.
+    runLocalAutomation: (id: string) =>
+      requestJson<{ ok: boolean }>(baseUrl, `/automations/${encodeURIComponent(id)}/run`, { token, hostToken, method: "POST", timeoutMs: 60_000 }),
+    stopLocalAutomation: (id: string) =>
+      requestJson<{ ok: boolean }>(baseUrl, `/automations/${encodeURIComponent(id)}/stop`, { token, hostToken, method: "POST" }),
+
     projectState: (workspaceId: string) =>
       requestJson<{ ok: boolean; repositories: RepositoryState[] }>(baseUrl, `/workspace/${encodeURIComponent(workspaceId)}/project-state`, { token, hostToken }),
 
@@ -2557,5 +2572,31 @@ export function createSofiaServerClient(options: { baseUrl: string; token?: stri
       }),
   };
 }
+
+export type LocalAutomationInput = {
+  name: string;
+  instructions: string;
+  schedule: AutomationSchedule;
+  model: AutomationModel;
+  workspaceId: string;
+};
+
+export type LocalAutomationRun = {
+  id: string;
+  scheduledFor: number | null;
+  startedAt: number;
+  finishedAt: number | null;
+  status: "running" | "succeeded" | "failed" | "cancelled" | "missed";
+  sessionId: string | null;
+  error: string | null;
+};
+
+export type LocalAutomation = LocalAutomationInput & {
+  id: string;
+  enabled: boolean;
+  createdAt: number;
+  nextDueAt: number | null;
+  runs: LocalAutomationRun[];
+};
 
 export type SofiaServerClient = ReturnType<typeof createSofiaServerClient>;

@@ -121,7 +121,8 @@ function toRouteSessionFromCodex(session: CodexSession): RouteSession {
     slug: session.id,
   } as RouteSession;
 }
-import { AutomationsPage } from "@/react-app/domains/automations/automations-page";
+import { AutomationsHome } from "@/react-app/domains/automations/automations-home";
+import type { AutomationModelOption } from "@/react-app/domains/automations/automation-model-options";
 import { useAutomationDeploymentEnabled } from "@/react-app/domains/automations/automation-availability";
 import { automationsStateChangedEvent } from "@/react-app/domains/automations/automation-events";
 import type { NewTaskComposerContext } from "@/react-app/domains/session/chat/new-task-composer";
@@ -410,14 +411,15 @@ export function SessionRoute() {
   const local = useLocal();
   const automationDeploymentEnabled = useAutomationDeploymentEnabled();
   const automationsEnabled = isDesktopRuntime() && automationDeploymentEnabled;
-  const automationsRouteActive = automationsEnabled && automationsRouteRequested;
+  // Jobs on this computer need no cloud, so the page is always there.
+  const automationsRouteActive = isDesktopRuntime() && automationsRouteRequested;
   const denSettings = readDenSettings();
   const [automationsSupported, setAutomationsSupported] = useState(false);
   const [automationsNeedAttention, setAutomationsNeedAttention] = useState(false);
   useEffect(() => {
-    if (!automationsRouteRequested || automationsEnabled) return;
+    if (!automationsRouteRequested || isDesktopRuntime()) return;
     navigate("/", { replace: true });
-  }, [automationsEnabled, automationsRouteRequested, navigate]);
+  }, [automationsRouteRequested, navigate]);
   useEffect(() => {
     const authToken = denSettings.authToken?.trim();
     const organizationId = denSettings.activeOrgId?.trim();
@@ -457,7 +459,7 @@ export function SessionRoute() {
     denSettings.authToken,
     denSettings.baseUrl,
   ]);
-  const automationsNavigationAvailable = automationsEnabled && automationsSupported;
+  const cloudAutomationsAvailable = automationsEnabled && automationsSupported;
   const reloadCoordinator = useReloadCoordinator();
   const checkDesktopRestriction = useCheckDesktopRestriction();
   const restrictionNotice = useRestrictionNotice();
@@ -1018,6 +1020,20 @@ export function SessionRoute() {
     cloudProviderSyncReady,
     entitledModelCount: entitledModelOptions.length,
   });
+  const automationProjects = useMemo(
+    () => workspaces.filter((workspace) => workspace.workspaceType !== "remote").map((workspace) => ({ id: workspace.id, name: workspaceLabel(workspace) })),
+    [workspaces],
+  );
+  const automationModels = useMemo<AutomationModelOption[]>(
+    () => (codexEngine.config?.providers ?? []).flatMap((provider) => provider.models.map((model) => ({
+      providerId: provider.providerId, modelId: model.id, providerName: provider.providerName, modelName: model.name, accessKind: "authorized_custom" as const,
+    }))),
+    [codexEngine.config],
+  );
+  const chosenModel = local.prefs.defaultModel;
+  const automationDefaultModel = chosenModel && automationModels.some((option) => option.providerId === chosenModel.providerID && option.modelId === chosenModel.modelID)
+    ? { providerId: chosenModel.providerID, modelId: chosenModel.modelID, variant: local.prefs.modelVariant ?? null }
+    : null;
   const modelPicker = useModelPicker({
     client: engineClient,
     baseUrl: engineBaseUrl,
@@ -2921,7 +2937,16 @@ export function SessionRoute() {
       }
       primaryTitle={automationsRouteActive ? "Automations" : undefined}
       primarySlot={automationsRouteActive ? (
-        <AutomationsPage providerCatalog={providerCatalog} />
+        <AutomationsHome
+          cloud={cloudAutomationsAvailable}
+          client={client}
+          projects={automationProjects}
+          selectedProjectId={selectedWorkspaceId}
+          modelOptions={automationModels}
+          providerCatalog={providerCatalog}
+          defaultModel={automationDefaultModel}
+          onOpenTask={navigateToWorkspaceSession}
+        />
       ) : undefined}
       onSessionTabsChange={(tabs) => {
         sessionTabNavRef.current = { ...sessionTabNavRef.current, options: tabs };
@@ -2939,7 +2964,7 @@ export function SessionRoute() {
         startupPhase: effectiveLoading ? "nativeInit" : "ready",
         automationsActive: automationsRouteActive,
         automationsNeedAttention,
-        onOpenAutomations: automationsNavigationAvailable
+        onOpenAutomations: isDesktopRuntime()
           ? () => {
               navigate(automationsRoute());
             }

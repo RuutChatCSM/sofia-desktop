@@ -25,12 +25,13 @@ describe("Automations availability", () => {
     expect(availability).toContain("!loading && config.automationsEnabled === true")
   })
 
-  test("the shell gates route, Den probe, and navigation on runtime and deployment availability", () => {
+  test("the page is on every desktop; the Den probe and organization tab need the deployment to opt in", () => {
     const source = read("src/react-app/shell/session-route.tsx")
     expect(source).toContain("const automationDeploymentEnabled = useAutomationDeploymentEnabled()")
     expect(source).toContain("const automationsEnabled = isDesktopRuntime() && automationDeploymentEnabled")
     expect(source).not.toContain("featureFlags?.automations")
-    expect(source).toContain("automationsEnabled && automationsRouteRequested")
+    expect(source).toContain("isDesktopRuntime() && automationsRouteRequested")
+    expect(source).toContain("cloud={cloudAutomationsAvailable}")
     expect(source).toContain("!automationsEnabled || !denAuth.isSignedIn")
     expect(source).toContain("automationsEnabled && automationsSupported")
   })
