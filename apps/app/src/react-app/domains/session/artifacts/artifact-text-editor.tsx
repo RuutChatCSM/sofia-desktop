@@ -52,7 +52,9 @@ type ArtifactTextEditorProps = {
   filePath?: string;
   value: string;
   language: "markdown" | "text";
-  onChange: (value: string) => void;
+  /** For reading: select and copy, but nothing changes. */
+  readOnly?: boolean;
+  onChange?: (value: string) => void;
 };
 
 export function ArtifactTextEditor(props: ArtifactTextEditorProps) {
@@ -78,6 +80,7 @@ export function ArtifactTextEditor(props: ArtifactTextEditorProps) {
         extensions: [
           props.language === "markdown" ? [] : lineNumbers(),
           props.filePath ? sourceHighlighting(props.filePath) : [],
+          props.readOnly ? [EditorState.readOnly.of(true), EditorView.contentAttributes.of({ "aria-readonly": "true" }), EditorView.theme({ ".cm-cursor": { display: "none" } })] : [],
           history(),
           drawSelection(),
           EditorView.theme({
@@ -92,7 +95,7 @@ export function ArtifactTextEditor(props: ArtifactTextEditorProps) {
           EditorView.lineWrapping,
           EditorView.updateListener.of((update) => {
             if (update.docChanged) {
-              onChangeRef.current(update.state.doc.toString());
+              onChangeRef.current?.(update.state.doc.toString());
             }
           }),
           props.language === "markdown"
@@ -129,7 +132,7 @@ export function ArtifactTextEditor(props: ArtifactTextEditorProps) {
         delete (window as unknown as { __artifactEditorView?: EditorView }).__artifactEditorView;
       }
     };
-  }, [props.language, props.filePath]);
+  }, [props.language, props.filePath, props.readOnly]);
 
   useEffect(() => {
     const view = viewRef.current;

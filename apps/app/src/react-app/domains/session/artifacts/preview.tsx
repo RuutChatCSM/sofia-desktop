@@ -4,6 +4,7 @@ import { Loader2 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import type { OpenTargetRange } from "./open-target";
+import { highlightCode, MAX_COLOURED_LENGTH, type HighlightedLine } from "../changes/diff-highlight";
 import { MarkdownBlock } from "../surface/markdown";
 
 interface PreviewLoadingProps extends React.ComponentProps<"div"> {}
@@ -24,18 +25,26 @@ export function PreviewError({ message, className, ...props }: PreviewErrorProps
   return <div className={cn("p-4 text-sm text-muted-foreground", className)} {...props}>{message}</div>;
 }
 
-interface PlainTextProps extends React.ComponentProps<"pre"> {
+interface TextRangePreviewProps extends React.ComponentProps<"pre"> {
   content: string;
+  path: string;
   /** A read's line range: scroll there and highlight it. */
-  range?: OpenTargetRange;
+  range: OpenTargetRange;
 }
 
 const RANGE_CONTEXT_LINES = 200;
 
-function TextPreview({ content, range, className, ...props }: Omit<PlainTextProps, "range"> & { range: OpenTargetRange }) {
+export function TextRangePreview({ content, path, range, className, ...props }: TextRangePreviewProps) {
   const firstLineRef = React.useRef<HTMLSpanElement>(null);
   const [showAll, setShowAll] = React.useState(false);
   const lines = React.useMemo(() => content.split("\n"), [content]);
+  const [colours, setColours] = React.useState<HighlightedLine[] | null>(null);
+  React.useEffect(() => {
+    let cancelled = false;
+    setColours(null);
+    if (content.length <= MAX_COLOURED_LENGTH) void highlightCode(content, path).then((value) => { if (!cancelled) setColours(value); });
+    return () => { cancelled = true; };
+  }, [content, path]);
   const start = Math.max(1, Math.min(range.start, lines.length));
   const end = Math.max(start, Math.min(range.end, lines.length));
   const windowStart = showAll ? 1 : Math.max(1, start - RANGE_CONTEXT_LINES);
@@ -49,7 +58,7 @@ function TextPreview({ content, range, className, ...props }: Omit<PlainTextProp
   return (
     <pre
       data-preview-range={`${start}-${end}`}
-      className={cn("h-full overflow-auto p-4 text-xs leading-5 text-foreground", className)}
+      className={cn("h-full overflow-auto p-4 font-mono text-xs leading-5 text-foreground", className)}
       {...props}
     >
       {visible.map((line, index) => {
@@ -67,7 +76,7 @@ function TextPreview({ content, range, className, ...props }: Omit<PlainTextProp
             >
               {lineNumber}
             </span>
-            <span>{line || " "}</span>
+            <span>{line ? colours?.[lineNumber - 1]?.map((token, position) => <span key={position} style={token.color ? { color: token.color } : undefined}>{token.text}</span>) ?? line : " "}</span>
           </span>
         );
       })}
@@ -82,11 +91,6 @@ function TextPreview({ content, range, className, ...props }: Omit<PlainTextProp
       ) : null}
     </pre>
   );
-}
-
-export function PlainText({ content, range, className, ...props }: PlainTextProps) {
-  if (range) return <TextPreview content={content} range={range} className={cn("font-mono", className)} {...props} />;
-  return <pre className={cn("h-full overflow-auto p-4 text-xs leading-5 text-foreground whitespace-pre-wrap", className)} {...props}>{content}</pre>;
 }
 
 interface MarkdownPreviewProps extends React.ComponentProps<"div"> {

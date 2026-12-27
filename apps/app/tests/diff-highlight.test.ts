@@ -1,21 +1,38 @@
 import { describe, expect, test } from "bun:test";
 
-import { hunkSideText, languageForPath } from "../src/react-app/domains/session/changes/diff-highlight";
+import { highlightCode, hunkSideText, languageForPath } from "../src/react-app/domains/session/changes/diff-highlight";
 
 describe("diff language detection", () => {
   test("maps the extensions this repo actually contains", () => {
-    expect(languageForPath("apps/server/src/git-changes.ts")).toBe("typescript");
+    expect(languageForPath("apps/server/src/git-changes.ts")).toBe("ts");
     expect(languageForPath("review-pane.tsx")).toBe("tsx");
-    expect(languageForPath("panel-tab-store.ts")).toBe("typescript");
-    expect(languageForPath("scripts/build.mjs")).toBe("javascript");
+    expect(languageForPath("panel-tab-store.ts")).toBe("ts");
+    expect(languageForPath("scripts/build.mjs")).toBe("mjs");
     expect(languageForPath("apps/app/src/app/index.css")).toBe("css");
-    expect(languageForPath("README.md")).toBe("markdown");
-    expect(languageForPath("sofia-rs/core/src/client.rs")).toBe("rust");
-    expect(languageForPath("packages/types/src/sofia-context.ts")).toBe("typescript");
+    expect(languageForPath("README.md")).toBe("md");
+    expect(languageForPath("sofia-rs/core/src/client.rs")).toBe("rs");
+    expect(languageForPath("packages/types/src/sofia-context.ts")).toBe("ts");
+  });
+
+  test("knows files by name, by extension and by what runs them", () => {
+    const expected = {
+      "app/controllers/transactions_controller.rb": "rb", "Gemfile": "ruby", "Rakefile": "ruby", "lib/tasks/seed.rake": "ruby", "config.ru": "ruby",
+      "show.html.erb": "erb", "index.json.jbuilder": "ruby", "Dockerfile": "dockerfile", "Dockerfile.dev": "dockerfile", "Makefile": "makefile",
+      ".env.local": "dotenv", "main.tf": "tf", "lib/main.dart": "dart", "app.ex": "elixir", "Info.plist": "xml", "Cargo.lock": "toml", "CMakeLists.txt": "cmake",
+    };
+    for (const [path, language] of Object.entries(expected)) expect([path, languageForPath(path)]).toEqual([path, language]);
+    expect(languageForPath("bin/setup", "#!/usr/bin/env ruby\nputs 1")).toBe("ruby");
+    expect(languageForPath("bin/deploy", "#!/bin/sh\n")).toBe("bash");
+    expect(languageForPath("constructor")).toBe("text");
+  });
+
+  test("colours Ruby for both light and dark", async () => {
+    const [line] = await highlightCode("def index; end", "orders_controller.rb");
+    expect(line.map((token) => token.text).join("")).toBe("def index; end");
+    expect(line[0].color).toMatch(/^light-dark\(#\w+, #\w+\)$/);
   });
 
   test("unknown or extensionless files are plain text, not a guess", () => {
-    expect(languageForPath("Dockerfile")).toBe("text");
     expect(languageForPath("LICENSE")).toBe("text");
     expect(languageForPath("assets/hero.png")).toBe("text");
     expect(languageForPath("notes.unknownext")).toBe("text");

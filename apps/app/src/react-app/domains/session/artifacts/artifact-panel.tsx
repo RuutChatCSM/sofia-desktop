@@ -14,7 +14,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { usePlatform } from "@/react-app/kernel/platform";
 import { type ArtifactPanelTab, resolveArtifactPanelTarget, usePanelTabStore } from "../panel/panel-tab-store";
 import { type BinaryData, type Data, type OpenTarget, type OpenTargetRange, type TextData } from "./open-target";
-import { HTMLPreview, MarkdownPreview, PdfPreview, PlainText, PreviewError, PreviewLoading, PreviewUnavailable } from "./preview";
+import { HTMLPreview, MarkdownPreview, PdfPreview, PreviewError, PreviewLoading, PreviewUnavailable, TextRangePreview } from "./preview";
 import { DiffLines } from "@/components/ui/tool";
 
 const ArtifactTextEditor = lazy(() =>
@@ -380,7 +380,7 @@ function ArtifactPanelView({ client, workspaceId, workspaceRoot, isRemoteWorkspa
         ) : isError ? (
           <PreviewError message={error instanceof Error ? error.message : "Failed to load artifact" } />
         ) : data?.kind === "text" && (editing || isDirectTextEdit) ? (
-          <TextEditor value={draft} language={target.preview === "markdown" ? "markdown" : "text"} onChange={setDraft} />
+          <TextEditor value={draft} language={target.preview === "markdown" ? "markdown" : "text"} filePath={target.name} onChange={setDraft} />
         ) : target.preview === "markdown" && data?.kind === "text" ? (
           <MarkdownPreview content={data.data} />
         ) : target.preview === "sheet" ? (
@@ -399,7 +399,7 @@ function ArtifactPanelView({ client, workspaceId, workspaceRoot, isRemoteWorkspa
         ) : data?.kind === "binary" && binaryObjectUrl && target.preview === "html" ? (
           <HTMLPreview type="binary" title={target.name} url={binaryObjectUrl} />
         ) : data?.kind === "text" ? (
-          <PlainText content={data.data} range={range} />
+          range ? <TextRangePreview content={data.data} path={target.name} range={range} /> : <TextEditor readOnly value={data.data} language="text" filePath={target.name} />
         ) : (
           <PreviewUnavailable />
         )}
@@ -408,16 +408,10 @@ function ArtifactPanelView({ client, workspaceId, workspaceRoot, isRemoteWorkspa
   );
 }
 
-interface TextEditorProps extends React.ComponentProps<typeof ArtifactTextEditor> {
-  value: string;
-  language: "markdown" | "text";
-  onChange: (value: string) => void;
-}
-
-function TextEditor({ value, language, onChange, ...props }: TextEditorProps) {
+function TextEditor(props: React.ComponentProps<typeof ArtifactTextEditor>) {
   return (
     <Suspense fallback={<PreviewLoading />}>
-      <ArtifactTextEditor value={value} language={language} onChange={onChange} {...props} />
+      <ArtifactTextEditor {...props} />
     </Suspense>
   );
 }
