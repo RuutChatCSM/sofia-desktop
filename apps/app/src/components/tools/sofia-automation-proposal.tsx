@@ -12,6 +12,8 @@ import { automationProposalSchema, AUTOMATION_FREE_MODEL, type AutomationProposa
 import { createDenClient, readDenSettings } from "@/app/lib/den"
 import { Button } from "@/components/ui/button"
 import { Tool } from "@/components/ui/tool"
+import { LocalAutomationProposal } from "@/components/tools/local-automation-proposal"
+import { isDesktopRuntime } from "@/app/utils"
 import { useDenAuth } from "@/react-app/domains/cloud/den-auth-provider"
 import { useAutomationDeploymentEnabled } from "@/react-app/domains/automations/automation-availability"
 import { formatAutomationSchedule } from "@/react-app/domains/automations/automation-format"
@@ -37,7 +39,11 @@ function parseOutputValue(output: unknown): unknown {
  * line keeps rendering them.
  */
 export function parseAutomationProposal(output: unknown): AutomationProposal | null {
-  const envelope = parseOutputValue(output)
+  let envelope = parseOutputValue(output)
+  // The current engine wraps a tool's answer: { content: [{ text }] }.
+  if (envelope !== null && typeof envelope === "object" && "content" in envelope && Array.isArray(envelope.content)) {
+    envelope = parseOutputValue(envelope.content.find((entry) => typeof entry?.text === "string")?.text)
+  }
   if (envelope === null || typeof envelope !== "object" || Array.isArray(envelope)) return null
   const record = envelope as Record<string, unknown>
   if (record.ok !== true || record.id !== "automation.propose") return null
@@ -48,12 +54,21 @@ export function parseAutomationProposal(output: unknown): AutomationProposal | n
 }
 
 export function isAutomationProposalToolPart(part: DynamicToolUIPart): boolean {
-  return part.toolName === "sofia_execute"
+  return (part.toolName === "sofia_execute" || part.toolName === "propose_automation")
     && part.state === "output-available"
     && parseAutomationProposal(part.output) !== null
 }
 
+/** Suggestions run on this computer, unless the organization's cloud keeps them. */
 export function SofiaAutomationProposalTool({ part }: { part: DynamicToolUIPart }) {
+  const cloud = useAutomationDeploymentEnabled()
+  const proposal = part.state === "output-available" ? parseAutomationProposal(part.output) : null
+  return proposal && (!cloud || part.toolName === "propose_automation") && isDesktopRuntime()
+    ? <LocalAutomationProposal proposal={proposal} />
+    : <CloudAutomationProposal part={part} />
+}
+
+function CloudAutomationProposal({ part }: { part: DynamicToolUIPart }) {
   const navigate = useNavigate()
   const denAuth = useDenAuth()
   const automationsEnabled = useAutomationDeploymentEnabled()

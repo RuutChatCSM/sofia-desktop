@@ -1528,6 +1528,11 @@ function MessageGroup({
   // interrupt, and repeated actions become one row (see work-condense.ts).
   let workItems = condenseWork(presentation.work, rendersAsCapabilityLine)
   let proseItems = presentation.answerItems
+  // A suggested automation waits for a click, so once the turn settles it moves
+  // from the folded steps to below the answer.
+  const isProposal = (part: UIMessage["parts"][number]): part is DynamicToolUIPart => part.type === "dynamic-tool" && isAutomationProposalToolPart(part)
+  const proposalParts = isLiveGroup ? [] : items.flatMap((item) => item.message.parts.filter(isProposal))
+  if (proposalParts.length) workItems = workItems.filter((entry) => entry.kind !== "detail" || !entry.item.message.parts.some(isProposal))
   // A steer is a user message: keep it visible even after the turn settles.
   const hasInterjection = workItems.some((entry) => entry.kind === "interjection")
 
@@ -1747,6 +1752,10 @@ function MessageGroup({
           <ToolImageGallery images={turnImages} sessionId={sessionId} />
         </div>
       ) : null}
+      {/* Waiting for the user's click, so it can't stay folded in the steps. */}
+      {proposalParts.map((part) => (
+        <div key={part.toolCallId} className="mx-auto w-full max-w-[720px] px-2 md:px-6"><SofiaAutomationProposalTool part={part} /></div>
+      ))}
       {/* The turn's result: one summary card for this turn's change set. A turn
           still working has no result yet — showing the card the moment a file is
           touched puts a "what changed" summary inside the work it summarises, and

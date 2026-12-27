@@ -33,6 +33,12 @@ describe("Automation proposal card", () => {
     expect(fromObject?.model).toBeUndefined();
   });
 
+  test("reads the answer as the current engine wraps it", () => {
+    const wrapped = JSON.stringify({ content: [{ type: "text", text: JSON.stringify(dailyProposal) }], structuredContent: null });
+    expect(parseAutomationProposal(wrapped)?.name).toBe("Morning Slack check");
+    expect(parseAutomationProposal({ content: [] })).toBeNull();
+  });
+
   test("ignores results that are not Automation proposals", () => {
     expect(parseAutomationProposal({ ...dailyProposal, id: "session.create" })).toBeNull();
     expect(parseAutomationProposal({ ...dailyProposal, ok: false })).toBeNull();

@@ -122,6 +122,7 @@ function toRouteSessionFromCodex(session: CodexSession): RouteSession {
   } as RouteSession;
 }
 import { AutomationsHome } from "@/react-app/domains/automations/automations-home";
+import { useLocalAutomationHost } from "@/react-app/domains/automations/local-automation-host";
 import type { AutomationModelOption } from "@/react-app/domains/automations/automation-model-options";
 import { useAutomationDeploymentEnabled } from "@/react-app/domains/automations/automation-availability";
 import { automationsStateChangedEvent } from "@/react-app/domains/automations/automation-events";
@@ -1034,6 +1035,19 @@ export function SessionRoute() {
   const automationDefaultModel = chosenModel && automationModels.some((option) => option.providerId === chosenModel.providerID && option.modelId === chosenModel.modelID)
     ? { providerId: chosenModel.providerID, modelId: chosenModel.modelID, variant: local.prefs.modelVariant ?? null }
     : null;
+  const automationModelName = automationModels.find((option) => option.providerId === automationDefaultModel?.providerId && option.modelId === automationDefaultModel.modelId)?.modelName ?? "";
+  useEffect(() => {
+    useLocalAutomationHost.setState({ client, projectId: selectedWorkspaceId, model: automationDefaultModel, modelName: automationModelName });
+  });
+  useControlAction(isDesktopRuntime() && client ? {
+    id: "automations.list", label: "List automations", description: "Automations on this computer, with their schedules and recent runs.",
+    kind: "query", effects: { data: "read", ui: "none", external: false }, sideEffect: "none",
+    execute: async () => (await client.listLocalAutomations()).automations.map(({ runs, ...item }) => ({ ...item, runs: runs.slice(0, 3) })),
+  } : null);
+  useControlAction(isDesktopRuntime() ? {
+    id: "automations.open", label: "Open automations", description: "Show the page where automations are created, changed, paused and deleted.",
+    execute: () => { navigate(automationsRoute()); return { opened: true }; },
+  } : null);
   const modelPicker = useModelPicker({
     client: engineClient,
     baseUrl: engineBaseUrl,

@@ -127,6 +127,22 @@ export function defaultCodexRuntimeMcpServers(): CodexRuntimeMcpServer[] {
     }
   }
 
+  // Sofia's own app: its actions, and suggesting automations. Present only when
+  // the desktop app opened its control channel. Looking never asks; acting
+  // follows the permission setting.
+  const channel = process.env.SOFIA_UI_CONTROL_DISCOVERY?.trim();
+  const appTools = [resolve(__dirname, "sofia-app-mcp.mjs"), resolve(__dirname, "..", "src", "sofia-app-mcp.mjs")].find((path) => existsSync(path));
+  if (channel && appTools) {
+    servers.push({
+      name: "sofia_app",
+      command: process.execPath,
+      args: [appTools, "--serve"],
+      env: { ELECTRON_RUN_AS_NODE: "1", SOFIA_UI_CONTROL_DISCOVERY: channel },
+      defaultApprovalMode: approval === "prompt" ? "writes" : approval,
+      enabled: true,
+    });
+  }
+
   // The in-app browser surface. chrome-devtools-mcp hung against Electron
   // <webview> targets (its Puppeteer new_page lifecycle never settles), so the
   // codex agent gets the app-parity surface instead: a Node REPL `js` tool

@@ -10,10 +10,9 @@ import { Label } from "@/components/ui/label"
 import { toast } from "@/components/ui/sonner"
 import { ConfirmModal } from "@/react-app/design-system/modals/confirm-modal"
 import { AutomationEditor } from "./automation-editor"
+import { LOCAL_AUTOMATIONS_KEY as QUERY_KEY } from "./local-automation-host"
 import { describeWhen, runSummary } from "./local-automation-text"
 import type { AutomationModelOption, AutomationProviderCatalog } from "./automation-model-options"
-
-const QUERY_KEY = ["local-automations"]
 
 const IDEAS = [
   { name: "Weekly summary", instructions: "Look at what changed in this project over the last week and write a one-page summary: what got done, what is unfinished, and what needs my attention.", weekly: [5], hour: 16 },
