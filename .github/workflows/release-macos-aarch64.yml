@@ -7,12 +7,12 @@ on:
   workflow_dispatch:
     inputs:
       benchmark_only:
-        description: "Build the release matrix for timing only; never create tags or publish artifacts"
+        description: "Test build: make every installer without creating a tag or publishing anything"
         required: false
         type: boolean
         default: false
       bump:
-        description: "Cut a fresh release: bump from the highest v* tag and tag origin/dev HEAD"
+        description: "Cut a fresh release: bump from the highest v* tag and tag origin/main HEAD"
         required: false
         type: choice
         options:
@@ -55,12 +55,12 @@ on:
         description: "Publish sofia-server to npm if its version changed"
         required: false
         type: boolean
-        default: true
+        default: false
       publish_daytona_snapshot:
         description: "Build + push Daytona worker snapshot"
         required: false
         type: boolean
-        default: true
+        default: false
       build_electron:
         description: "Build + publish Electron desktop artifacts (macOS/Linux/Windows)"
         required: false
@@ -70,7 +70,7 @@ on:
         description: "Sign Windows Electron installers with Azure Artifact Signing"
         required: false
         type: boolean
-        default: true
+        default: false
 
 permissions:
   actions: read
@@ -146,7 +146,7 @@ jobs:
         uses: actions/checkout@v6
         with:
           # Tag resolution compares against every v* tag, and fresh dispatch
-          # releases tag origin/dev HEAD — both need full history + tags.
+          # releases tag origin/main HEAD — both need full history + tags.
           fetch-depth: 0
 
       - name: Setup Node
@@ -180,7 +180,7 @@ jobs:
           if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
             # Manual tag-first push (admin expedited path). The tag already
             # exists; the Expedited Release Audit workflow covers tags whose
-            # commit is not on dev.
+            # commit is not on main.
             TAG="${GITHUB_REF_NAME}"
             MODE="fresh"
           elif [ -n "${INPUT_TAG:-}" ]; then
@@ -195,7 +195,7 @@ jobs:
             MODE="recovery"
           else
             # Fresh release with no commits anywhere: versions live only in
-            # git tags, so compute the next one and tag origin/dev HEAD.
+            # git tags, so compute the next one and tag origin/main HEAD.
             VERSION="${INPUT_VERSION:-}"
             if [ -n "$VERSION" ]; then
               VERSION="${VERSION#v}"
@@ -208,8 +208,8 @@ jobs:
               echo "Tag ${TAG} already exists. Re-run with tag=${TAG} (recovery) instead." >&2
               exit 1
             fi
-            git fetch origin dev
-            SHA="$(git rev-parse origin/dev)"
+            git fetch origin main
+            SHA="$(git rev-parse origin/main)"
             # Create the tag ref via REST as the diff-warden app (a v* tag
             # ruleset bypass actor). Ruleset bypass attributes REST ref
             # creation to the app; a git-over-https push with the same
@@ -231,7 +231,7 @@ jobs:
                 exit 1
               fi
             fi
-            echo "Created ${TAG} at ${SHA} (origin/dev HEAD)."
+            echo "Created ${TAG} at ${SHA} (origin/main HEAD)."
           fi
 
           echo "release_tag=${TAG}" >> "$GITHUB_OUTPUT"
@@ -276,13 +276,7 @@ jobs:
           if [ -n "$RELEASE_BODY_INPUT" ]; then
             RELEASE_BODY="$RELEASE_BODY_INPUT"
           else
-            printf -v RELEASE_BODY '%s\n\nSofia %s desktop release.\n\n%s\n%s\n%s\n%s' \
-              "## What's new" \
-              "$TAG" \
-              "- Public artifacts use the sofia-* naming convention." \
-              "- Cloud artifacts use sofia-cloud-* and require sign-in without enterprise activation." \
-              "- Enterprise artifacts use sofia-enterprise-* while retaining the standard Sofia app identity." \
-              "- Public, Cloud, and enterprise Electron builds use separate updater manifests on this release."
+            printf -v RELEASE_BODY '%s\n\nSofia %s for macOS, Windows and Linux.' "## What's new" "$TAG"
           fi
 
           # A release must never be public while its artifacts are still
@@ -309,18 +303,18 @@ jobs:
             WINDOWS_SIGNED_NOTE='*Windows installers are signed using Microsoft Artifact Signing.*'
             printf -v RELEASE_BODY '%s\n\n%s' "$RELEASE_BODY" "$WINDOWS_SIGNED_NOTE"
           else
-            WINDOWS_UNSIGNED_NOTE='*Windows installer is temporarily unsigned while production code signing is being finalized.*'
+            WINDOWS_UNSIGNED_NOTE='*The Windows version is a beta and is not signed yet, so Windows may show a warning when you install it. Computer use works on macOS only for now.*'
             printf -v RELEASE_BODY '%s\n\n%s' "$RELEASE_BODY" "$WINDOWS_UNSIGNED_NOTE"
           fi
 
           publish_npm="${INPUT_PUBLISH_NPM:-}"
           if [ -z "$publish_npm" ]; then
-            publish_npm="${DEFAULT_PUBLISH_NPM:-true}"
+            publish_npm="${DEFAULT_PUBLISH_NPM:-false}"
           fi
 
           publish_daytona_snapshot="${INPUT_PUBLISH_DAYTONA_SNAPSHOT:-}"
           if [ -z "$publish_daytona_snapshot" ]; then
-            publish_daytona_snapshot="${DEFAULT_PUBLISH_DAYTONA_SNAPSHOT:-true}"
+            publish_daytona_snapshot="${DEFAULT_PUBLISH_DAYTONA_SNAPSHOT:-false}"
           fi
 
           TAG="${TAG//$'\n'/}"
@@ -392,6 +386,8 @@ jobs:
       - name: Resolve non-publishing benchmark context
         id: resolve
         shell: bash
+        env:
+          INPUT_SIGN_WINDOWS: ${{ github.event.inputs.sign_windows }}
         run: |
           set -euo pipefail
           {
@@ -400,7 +396,7 @@ jobs:
             echo "release_mode=benchmark"
             echo "notarize=true"
             echo "build_electron=true"
-            echo "sign_windows=true"
+            echo "sign_windows=${INPUT_SIGN_WINDOWS:-false}"
             echo "publish_npm=false"
             echo "publish_daytona_snapshot=false"
             echo "benchmark_only=true"
@@ -467,13 +463,17 @@ jobs:
       needs.verify-release.result == 'success' &&
       needs.resolve-release.outputs.build_electron == 'true'
     runs-on: ${{ matrix.platform }}
-    timeout-minutes: 120
+    timeout-minutes: 300
     env:
       RELEASE_TAG: ${{ needs.resolve-release.outputs.release_tag }}
       RELEASE_VERSION: ${{ needs.resolve-release.outputs.release_version }}
       MACOS_NOTARIZE: ${{ needs.resolve-release.outputs.notarize }}
       SIGN_WINDOWS: ${{ needs.resolve-release.outputs.sign_windows }}
       BENCHMARK_ONLY: ${{ needs.resolve-release.outputs.benchmark_only }}
+      # The shipped engine needs no debug information; leaving it out makes the
+      # build faster and the download much smaller.
+      CARGO_PROFILE_RELEASE_DEBUG: "false"
+      CARGO_PROFILE_RELEASE_STRIP: symbols
       # A filtered frozen install already materializes the complete desktop
       # dependency closure. Without this, pnpm may "repair" the intentionally
       # partial workspace with a second all-workspace install before scripts.
@@ -509,79 +509,14 @@ jobs:
             manifest_pattern: latest*.yml
             electron_args: "--linux --x64"
             target_triple: x86_64-unknown-linux-gnu
-          # electron-builder can package ARM64 without executing the target
-          # binaries. Cross-package on the faster x64 compression runner; the
-          # workspace installs both CPU variants of optional native packages.
-          - platform: ubuntu-22.04
+          # Compiled on an ARM machine: the engine links native libraries, so
+          # building it on x64 would need a full ARM toolchain.
+          - platform: ubuntu-22.04-arm
             os_type: linux
             artifact: electron-linux-arm64
             builder_config: electron-builder.updater.yml
             asset_prefix: sofia
             manifest_pattern: latest*.yml
-            electron_args: "--linux --arm64"
-            target_triple: aarch64-unknown-linux-gnu
-          - platform: macos-15
-            os_type: macos
-            artifact: electron-cloud-macos-arm64
-            builder_config: electron-builder.cloud.yml
-            asset_prefix: sofia-cloud
-            manifest_pattern: cloud*.yml
-            electron_args: "--mac --arm64"
-            target_triple: aarch64-apple-darwin
-          - platform: macos-15
-            os_type: macos
-            artifact: electron-cloud-macos-x64
-            builder_config: electron-builder.cloud.yml
-            asset_prefix: sofia-cloud
-            manifest_pattern: cloud*.yml
-            electron_args: "--mac --x64"
-            target_triple: x86_64-apple-darwin
-          - platform: ubuntu-22.04
-            os_type: linux
-            artifact: electron-cloud-linux-x64
-            builder_config: electron-builder.cloud.yml
-            asset_prefix: sofia-cloud
-            manifest_pattern: cloud*.yml
-            electron_args: "--linux --x64"
-            target_triple: x86_64-unknown-linux-gnu
-          - platform: ubuntu-22.04
-            os_type: linux
-            artifact: electron-cloud-linux-arm64
-            builder_config: electron-builder.cloud.yml
-            asset_prefix: sofia-cloud
-            manifest_pattern: cloud*.yml
-            electron_args: "--linux --arm64"
-            target_triple: aarch64-unknown-linux-gnu
-          - platform: macos-15
-            os_type: macos
-            artifact: electron-enterprise-macos-arm64
-            builder_config: electron-builder.enterprise.yml
-            asset_prefix: sofia-enterprise
-            manifest_pattern: enterprise*.yml
-            electron_args: "--mac --arm64"
-            target_triple: aarch64-apple-darwin
-          - platform: macos-15
-            os_type: macos
-            artifact: electron-enterprise-macos-x64
-            builder_config: electron-builder.enterprise.yml
-            asset_prefix: sofia-enterprise
-            manifest_pattern: enterprise*.yml
-            electron_args: "--mac --x64"
-            target_triple: x86_64-apple-darwin
-          - platform: ubuntu-22.04
-            os_type: linux
-            artifact: electron-enterprise-linux-x64
-            builder_config: electron-builder.enterprise.yml
-            asset_prefix: sofia-enterprise
-            manifest_pattern: enterprise*.yml
-            electron_args: "--linux --x64"
-            target_triple: x86_64-unknown-linux-gnu
-          - platform: ubuntu-22.04
-            os_type: linux
-            artifact: electron-enterprise-linux-arm64
-            builder_config: electron-builder.enterprise.yml
-            asset_prefix: sofia-enterprise
-            manifest_pattern: enterprise*.yml
             electron_args: "--linux --arm64"
             target_triple: aarch64-unknown-linux-gnu
 
@@ -609,6 +544,12 @@ jobs:
         with:
           repository: RuutChatCSM/sofia
           path: sofia-engine
+
+      - name: Install engine build libraries (Linux)
+        if: matrix.os_type == 'linux'
+        run: |
+          sudo apt-get update -y
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends build-essential pkg-config libcap-dev libasound2-dev
 
       - name: Point packaging at the engine checkout
         shell: bash
@@ -924,7 +865,7 @@ jobs:
             apps/desktop/dist-electron/${{ matrix.asset_prefix }}-*
             apps/desktop/dist-electron/${{ matrix.manifest_pattern }}
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
 
       - name: Upload Electron updater manifest artifact
         uses: actions/upload-artifact@v4
@@ -943,7 +884,7 @@ jobs:
       needs.resolve-release.outputs.build_electron == 'true'
     runs-on: ${{ matrix.platform }}
     environment: windows-signing
-    timeout-minutes: 120
+    timeout-minutes: 300
     permissions:
       actions: read
       contents: write
@@ -954,6 +895,8 @@ jobs:
       MACOS_NOTARIZE: ${{ needs.resolve-release.outputs.notarize }}
       SIGN_WINDOWS: ${{ needs.resolve-release.outputs.sign_windows }}
       BENCHMARK_ONLY: ${{ needs.resolve-release.outputs.benchmark_only }}
+      CARGO_PROFILE_RELEASE_DEBUG: "false"
+      CARGO_PROFILE_RELEASE_STRIP: symbols
       PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN: "false"
       SOFIA_DESKTOP_SENTRY_DSN: ${{ secrets.SOFIA_DESKTOP_SENTRY_DSN || vars.SOFIA_DESKTOP_SENTRY_DSN }}
       SOFIA_DESKTOP_SENTRY_TRACES_SAMPLE_RATE: ${{ vars.SOFIA_DESKTOP_SENTRY_TRACES_SAMPLE_RATE || '0.01' }}
@@ -979,38 +922,6 @@ jobs:
             builder_config: electron-builder.updater.yml
             asset_prefix: sofia
             manifest_pattern: latest*.yml
-            electron_args: "--win --arm64"
-            target_triple: aarch64-pc-windows-msvc
-          - platform: windows-2025
-            os_type: windows
-            artifact: electron-cloud-windows-x64
-            builder_config: electron-builder.cloud.yml
-            asset_prefix: sofia-cloud
-            manifest_pattern: cloud*.yml
-            electron_args: "--win --x64"
-            target_triple: x86_64-pc-windows-msvc
-          - platform: windows-2025
-            os_type: windows
-            artifact: electron-cloud-windows-arm64
-            builder_config: electron-builder.cloud.yml
-            asset_prefix: sofia-cloud
-            manifest_pattern: cloud*.yml
-            electron_args: "--win --arm64"
-            target_triple: aarch64-pc-windows-msvc
-          - platform: windows-2025
-            os_type: windows
-            artifact: electron-enterprise-windows-x64
-            builder_config: electron-builder.enterprise.yml
-            asset_prefix: sofia-enterprise
-            manifest_pattern: enterprise*.yml
-            electron_args: "--win --x64"
-            target_triple: x86_64-pc-windows-msvc
-          - platform: windows-2025
-            os_type: windows
-            artifact: electron-enterprise-windows-arm64
-            builder_config: electron-builder.enterprise.yml
-            asset_prefix: sofia-enterprise
-            manifest_pattern: enterprise*.yml
             electron_args: "--win --arm64"
             target_triple: aarch64-pc-windows-msvc
 
@@ -1253,10 +1164,10 @@ jobs:
     env:
       RELEASE_TAG: ${{ needs.resolve-release.outputs.release_tag }}
     steps:
-      - name: Checkout dev
+      - name: Checkout main
         uses: actions/checkout@v6
         with:
-          ref: dev
+          ref: main
           fetch-depth: 0
 
       # packaging/aur holds a version-agnostic template (pkgver=0.0.0).

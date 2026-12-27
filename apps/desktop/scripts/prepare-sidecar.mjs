@@ -238,8 +238,20 @@ const sofiaSourceRev = (() => {
 })();
 const expectedSofiaVersion = sofiaSourceRev;
 
+// Programs the engine starts to run commands in a sandbox. It looks for them
+// beside its own executable, and macOS needs none (it uses the system's).
+const sandboxHelpers = isWindowsTarget
+  ? { crate: "sofia-windows-sandbox", names: ["sofia-windows-sandbox-setup", "sofia-command-runner"] }
+  : resolvedTargetTriple?.includes("linux")
+    ? { crate: "sofia-bwrap", names: ["bwrap"] }
+    : { crate: null, names: [] };
+const executableSuffix = isWindowsTarget ? ".exe" : "";
+const helperTargetPath = (name) =>
+  join(sidecarDir, `${name}-${resolvedTargetTriple}${executableSuffix}`);
+
 const shouldBuildSofia =
-  (!existsSync(sofiaCandidatePath) ||
+  (sandboxHelpers.names.some((name) => !existsSync(helperTargetPath(name))) ||
+    !existsSync(sofiaCandidatePath) ||
     isStubBinary(sofiaCandidatePath) ||
     !existingSofiaVersion ||
     existingSofiaVersion !== expectedSofiaVersion);
@@ -264,14 +276,34 @@ if (shouldBuildSofia) {
     }
     // `--target` moves the artifact out of target/release, and the executable
     // suffix follows the *target* platform, not the host one.
-    const builtBinary = join(
+    const builtDir = join(
       sofiaSourceDir,
       "sofia-rs",
       "target",
       ...(crossTargetTriple ? [crossTargetTriple, "release"] : ["release"]),
-      isWindowsTarget ? "sofia.exe" : "sofia",
     );
+    const builtBinary = join(builtDir, `sofia${executableSuffix}`);
     if (existsSync(builtBinary)) extractedSofia = builtBinary;
+
+    if (sandboxHelpers.crate) {
+      const helperArgs = ["build", "-p", sandboxHelpers.crate, "--release"];
+      for (const name of sandboxHelpers.names) helperArgs.push("--bin", name);
+      if (crossTargetTriple) helperArgs.push("--target", crossTargetTriple);
+      const helperBuild = spawnSync(cargoBin, helperArgs, {
+        cwd: join(sofiaSourceDir, "sofia-rs"),
+        stdio: "inherit",
+      });
+      if (helperBuild.status !== 0) {
+        console.error("Sofia sandbox helper build failed.");
+        process.exit(helperBuild.status ?? 1);
+      }
+      for (const name of sandboxHelpers.names) {
+        for (const target of [helperTargetPath(name), join(sidecarDir, `${name}${executableSuffix}`)]) {
+          copyFileSync(join(builtDir, `${name}${executableSuffix}`), target);
+          chmodSync(target, 0o755);
+        }
+      }
+    }
   }
 
   if (!extractedSofia) throw new Error("Sofia engine binary was not produced by the source build");

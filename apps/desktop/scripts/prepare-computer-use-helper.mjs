@@ -125,8 +125,17 @@ if (!force && currentIdentity && existsSync(join(appPath, "Contents", "MacOS", h
   process.exit(0);
 }
 
-run("swift", ["build", "--package-path", packagePath, "-c", "release", "--product", productName], { stdio: "inherit" });
-const binPathResult = run("swift", ["build", "--package-path", packagePath, "-c", "release", "--show-bin-path"]);
+// Follow the packaged app's processor, not this machine's: Intel builds are made
+// on Apple Silicon, and an arm64 helper cannot start on an Intel Mac.
+const targetTriple = process.env.TARGET?.trim() ?? "";
+const targetArch = targetTriple.startsWith("x86_64")
+  ? "x86_64"
+  : targetTriple.startsWith("aarch64")
+    ? "arm64"
+    : process.arch === "arm64" ? "arm64" : "x86_64";
+const swiftBuild = ["build", "--package-path", packagePath, "-c", "release", "--arch", targetArch];
+run("swift", [...swiftBuild, "--product", productName], { stdio: "inherit" });
+const binPathResult = run("swift", [...swiftBuild, "--show-bin-path"]);
 const binDir = binPathResult.stdout.trim();
 const builtExecutable = join(binDir, productName);
 if (!existsSync(builtExecutable)) {

@@ -22,10 +22,6 @@ const installers = [
 const windowsMatrixArtifacts = [
   "electron-windows-x64",
   "electron-windows-arm64",
-  "electron-cloud-windows-x64",
-  "electron-cloud-windows-arm64",
-  "electron-enterprise-windows-x64",
-  "electron-enterprise-windows-arm64",
 ] as const;
 
 test("the Windows matrix signs every installer in place before publication", async ({ evidence }) => {
@@ -35,7 +31,7 @@ test("the Windows matrix signs every installer in place before publication", asy
   const windowsJobHeader = windowsJob.match(/[\s\S]*?\n    strategy:/)?.[0] ?? "";
 
   expect(workflow.match(/uses: azure\/artifact-signing-action@[0-9a-f]{40} # v2/g)).toHaveLength(1);
-  expect(windowsJob.match(/artifact: electron-(?:cloud-|enterprise-)?windows-(?:x64|arm64)/g)).toHaveLength(6);
+  expect(windowsJob.match(/artifact: electron-(?:cloud-|enterprise-)?windows-(?:x64|arm64)/g)).toHaveLength(2);
   expect(windowsJob).toContain("runs-on: ${{ matrix.platform }}");
   expect(windowsJob).toContain("environment: windows-signing");
   expect(windowsJob).toContain("id-token: write");
@@ -46,19 +42,19 @@ test("the Windows matrix signs every installer in place before publication", asy
   expect(sharedBuildSteps.indexOf("Refresh signed installer blockmap and manifest")).toBeLessThan(
     sharedBuildSteps.indexOf("Upload Electron release assets"),
   );
-  expect(workflow).toMatch(/sign_windows:\n(?: {8}.+\n)* {8}default: true/);
+  expect(workflow).toMatch(/sign_windows:\n(?: {8}.+\n)* {8}default: false/);
   expect(workflow).toContain("needs.publish-electron-windows.result == 'success'");
   expect(workflow).toContain("vars.AZURE_CLIENT_ID || secrets.AZURE_CLIENT_ID");
   expect(windowsJobHeader).not.toContain("AZURE_CLIENT_ID");
 
   evidence.recordAssertionEvidence(
-    "Windows signing is the default and every matrix build signs before upload",
-    "Manual releases default sign_windows to true. Six Windows matrix targets use the protected windows-signing environment and OIDC permission. Shared build steps sign exactly one installer, verify its signature, refresh its signed blockmap and manifest, and only then upload release assets. Azure values remain scoped to signing steps rather than the job-wide environment.",
+    "When signing is on, every Windows build signs before upload",
+    "Signing stays off until a certificate exists. Both Windows matrix targets use the protected windows-signing environment and OIDC permission. Shared build steps sign exactly one installer, verify its signature, refresh its signed blockmap and manifest, and only then upload release assets. Azure values remain scoped to signing steps rather than the job-wide environment.",
     true,
   );
 });
 
-test("public, cloud, and enterprise Windows targets avoid an unsigned artifact transfer", async ({ evidence }) => {
+test("Windows targets avoid an unsigned artifact transfer", async ({ evidence }) => {
   const workflow = await readFile(workflowPath, "utf8");
   const windowsJob = workflow.match(/publish-electron-windows:[\s\S]*?\n    steps: \*electron-build-steps/)?.[0] ?? "";
 
