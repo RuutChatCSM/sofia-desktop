@@ -11,6 +11,7 @@ import {
   getAggregateIconFamily,
   getAggregateNowLabel,
   getAggregateRowFile,
+  getAggregateRowDetail,
   getAggregateRowLabel,
   getAggregateSummary,
   getToolFailureReason,
@@ -137,7 +138,7 @@ export function ToolAggregateGroup({ parts, className, sessionId }: ToolAggregat
                     const file = getAggregateRowFile(part)
                     if (!file) {
                       return (
-                        <span className="min-w-0 truncate">
+                        <span className="min-w-0 truncate" title={getAggregateRowDetail(part)}>
                           {getAggregateRowLabel(part)}
                         </span>
                       )
