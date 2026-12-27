@@ -45,8 +45,11 @@ export function liveTurnStatusForTurn(input: {
   connected: boolean
   elapsedMs: number | null
   commentaryText: string | null
+  /** Paused on a question only the person can answer. */
+  waiting?: boolean
 }): LiveTurnStatus {
   const lastWork = input.workItems.at(-1)
+  if (input.waiting && input.connected) return { title: "Waiting for your OK", tone: "warning", meta: [] }
   return liveTurnStatus({
     phase: lastWork?.kind === "thought" && lastWork.isStreaming ? "thinking" : input.proseCount > 0 ? "writing" : "working",
     activityLabel: input.activityLabel,

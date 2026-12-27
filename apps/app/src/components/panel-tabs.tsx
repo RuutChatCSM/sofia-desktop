@@ -31,7 +31,7 @@ function PanelTabItem({ className, ...props }: React.ComponentProps<typeof Reord
       layout="position"
       dragElastic={0}
       dragListener={false}
-      className={cn("group relative w-36 min-w-0 shrink-0", className)}
+      className={cn("group relative min-w-0 max-w-44 shrink-0", className)}
       {...props}
     />
   );
@@ -48,7 +48,7 @@ function PanelTab({ active, className, ...props }: PanelTabProps) {
       variant="ghost"
       size="sm"
       className={cn(
-        "w-full min-w-0 justify-start gap-2 px-2 pr-8 text-left text-sm font-normal text-muted-foreground hover:bg-muted hover:text-foreground",
+        "w-full min-w-0 justify-start gap-2 px-2 pr-7 text-left text-[13px] font-normal text-muted-foreground hover:bg-muted hover:text-foreground",
         active && "bg-muted/80 text-foreground",
         className,
       )}

@@ -65,7 +65,7 @@ describe("engine capabilities in the managed config.toml", () => {
     expect(merged).toContain('direct_only_tool_namespaces = ["mcp__node_repl"]');
     expect(merged).toContain("[model_providers.xiaomi]");
     for (const key of DEFAULT_ON_FEATURES) {
-      expect(merged).toContain(`${key} = true`);
+      expect(merged).toMatch(new RegExp(`^${key} = (?:true|\\{ enabled = true)`, "m"));
     }
     for (const key of DEFAULT_ON_TOOLS) {
       expect(merged).toContain(`[tools.${key}]`);
@@ -75,12 +75,12 @@ describe("engine capabilities in the managed config.toml", () => {
   test("is idempotent, so regeneration does not churn the file", () => {
     const once = applyEngineCapabilitiesToml("");
     expect(applyEngineCapabilitiesToml(once)).toBe(once);
-    expect(applyEngineCapabilitiesToml(once).match(/multi_agent_v2 = true/g) ?? []).toHaveLength(1);
+    expect(applyEngineCapabilitiesToml(once).match(/multi_agent_v2 = \{ enabled = true/g) ?? []).toHaveLength(1);
   });
 
   test("turns a disabled flag back on rather than trusting a stale opt-out", () => {
     const disabled = '[features]\nmulti_agent_v2 = false\n';
-    expect(applyEngineCapabilitiesToml(disabled)).toContain("multi_agent_v2 = true");
-    expect(applyEngineCapabilitiesToml(disabled).match(/multi_agent_v2/g) ?? []).toHaveLength(1);
+    expect(applyEngineCapabilitiesToml(disabled)).toContain("multi_agent_v2 = { enabled = true");
+    expect(applyEngineCapabilitiesToml(disabled).match(/multi_agent_v2 =/g) ?? []).toHaveLength(1);
   });
 });

@@ -14,6 +14,7 @@
 import { readFile } from "node:fs/promises";
 
 import { providerModelContextWindow } from "./codex-model-limits.js";
+import type { TokenPrice } from "./task-usage.js";
 import { externalFetch } from "./server-fetch.js";
 import { catalogProvider } from "./provider-catalog.js";
 
@@ -32,6 +33,8 @@ export type CatalogModel = {
   reasoning: boolean;
   /** models.dev `limit.context`, for engine auto-compaction. */
   contextWindow: number | null;
+  /** models.dev `cost`, in dollars per million tokens. */
+  price?: TokenPrice;
 };
 
 export type CatalogEntry = {
@@ -56,6 +59,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function asString(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function modelPrice(model: unknown): TokenPrice | null {
+  if (!isRecord(model) || !isRecord(model.cost)) return null;
+  const { input, output, cache_read: cacheRead, cache_write: cacheWrite } = model.cost;
+  if (typeof input !== "number" || typeof output !== "number") return null;
+  return {
+    input,
+    output,
+    ...(typeof cacheRead === "number" ? { cacheRead } : {}),
+    ...(typeof cacheWrite === "number" ? { cacheWrite } : {}),
+  };
 }
 
 /**
@@ -97,11 +112,13 @@ export function parseModelsDevCatalog(payload: unknown): CatalogEntry[] {
     for (const [modelKey, rawModel] of Object.entries(modelsRecord)) {
       const modelId = isRecord(rawModel) ? asString(rawModel.id) ?? modelKey : modelKey;
       if (!isChatModelId(modelId)) continue;
+      const price = modelPrice(rawModel);
       models.push({
         id: modelId,
         name: (isRecord(rawModel) ? asString(rawModel.name) : null) ?? modelId,
         reasoning: isRecord(rawModel) && rawModel.reasoning === true,
         contextWindow: providerModelContextWindow(rawModel),
+        ...(price ? { price } : {}),
       });
     }
     models.sort((left, right) => left.name.localeCompare(right.name));

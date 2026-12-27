@@ -61,7 +61,7 @@ describe("applyEngineCapabilitiesToml", () => {
   it("emits the default set when the user has expressed no preference", () => {
     const toml = applyEngineCapabilitiesToml('model_provider = "xiaomi"\n');
     expect(toml).toContain("[features]");
-    expect(toml).toContain("multi_agent_v2 = true");
+    expect(toml).toContain("multi_agent_v2 = { enabled = true");
     expect(toml).toContain("[tools.update_plan]");
     // Experimental and removed flags stay off unless asked for.
     expect(toml).not.toContain("request_permissions_tool");
@@ -91,6 +91,6 @@ describe("applyEngineCapabilitiesToml", () => {
   it("is idempotent", () => {
     const once = applyEngineCapabilitiesToml("");
     expect(applyEngineCapabilitiesToml(once)).toBe(once);
-    expect(once.match(/multi_agent_v2 = true/g) ?? []).toHaveLength(1);
+    expect(once.match(/multi_agent_v2 = \{ enabled = true/g) ?? []).toHaveLength(1);
   });
 });

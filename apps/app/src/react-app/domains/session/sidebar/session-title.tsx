@@ -96,6 +96,8 @@ export function SessionTitle({ intent, title, tooltip }: SessionTitleProps) {
       className={cn(
         "min-w-0 flex-1 overflow-hidden whitespace-nowrap",
         state.moving && "ow-session-title-moving",
+        // At rest a long title fades out; a hard cut mid-letter reads as a bug.
+        state.overflowing && !state.moving && "mask-r-from-[calc(100%-1.25rem)]",
       )}
       data-session-title-slot
       data-session-title-moving={state.moving ? "true" : undefined}

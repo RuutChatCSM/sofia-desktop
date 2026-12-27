@@ -1,0 +1,182 @@
+/* Studio: the one place Sofia's look is decided.
+ *
+ * Every older token family (`dls-*`, the shadcn tokens, the slate/gray scales)
+ * resolves to the values below, so a screen that has not been rebuilt yet still
+ * sits in the same palette. New work should use the semantic tokens.
+ *
+ * `:root:root` outranks the generated Radix sheets, which redefine the greys
+ * again for wide-gamut displays. */
+:root:root {
+  --studio-shell: #f4f4f6;
+  --studio-panel: #ffffff;
+  --studio-raised: #ebebef;
+  --studio-input: #ffffff;
+  --studio-line: #e4e4e9;
+  --studio-line-strong: #c9cad2;
+  --studio-ink: #17181c;
+  --studio-muted: #555863;
+  --studio-faint: #696c77;
+  --studio-accent: #4557d6;
+  --studio-attention: #b96a06;
+  --studio-success: #0b7049;
+  --studio-danger: #b32c43;
+  --studio-added: #e6f6ee;
+  --studio-removed: #fdecee;
+  --studio-action: #1a1b20;
+  --studio-on-action: #ffffff;
+  --studio-pop-shadow: 0 12px 32px rgb(30 30 60 / 0.14);
+
+  --slate-1: #ffffff;
+  --slate-2: #f7f7f9;
+  --slate-3: #f0f0f3;
+  --slate-4: #ebebef;
+  --slate-5: #e4e4e9;
+  --slate-6: #d9dae0;
+  --slate-7: #c9cad2;
+  --slate-8: #b0b2bc;
+  --slate-9: #7d808b;
+  --slate-10: #696c77;
+  --slate-11: #555863;
+  --slate-12: #17181c;
+}
+
+:root:root[data-theme="dark"] {
+  --studio-shell: #0d0e11;
+  --studio-panel: #131418;
+  --studio-raised: #1e2026;
+  --studio-input: #181a1f;
+  --studio-line: #23252c;
+  --studio-line-strong: #383b45;
+  --studio-ink: #ecedf1;
+  --studio-muted: #a4a7b2;
+  --studio-faint: #868995;
+  --studio-accent: #97a6ff;
+  --studio-attention: #f5b14c;
+  --studio-success: #62cf9f;
+  --studio-danger: #f58a99;
+  --studio-added: #14291f;
+  --studio-removed: #2e1a1f;
+  --studio-action: #eceef4;
+  --studio-on-action: #121318;
+  --studio-pop-shadow: 0 12px 32px rgb(0 0 0 / 0.45);
+
+  --slate-1: #131418;
+  --slate-2: #181a1f;
+  --slate-3: #1e2026;
+  --slate-4: #23252c;
+  --slate-5: #2a2c34;
+  --slate-6: #31343d;
+  --slate-7: #383b45;
+  --slate-8: #4c505c;
+  --slate-9: #747885;
+  --slate-10: #868995;
+  --slate-11: #a4a7b2;
+  --slate-12: #ecedf1;
+}
+
+/* Aliases. Same mapping in both themes; only the values above change. */
+:root:root,
+:root:root[data-theme="dark"] {
+  --gray-1: var(--slate-1);
+  --gray-2: var(--slate-2);
+  --gray-3: var(--slate-3);
+  --gray-4: var(--slate-4);
+  --gray-5: var(--slate-5);
+  --gray-6: var(--slate-6);
+  --gray-7: var(--slate-7);
+  --gray-8: var(--slate-8);
+  --gray-9: var(--slate-9);
+  --gray-10: var(--slate-10);
+  --gray-11: var(--slate-11);
+  --gray-12: var(--slate-12);
+
+  --background: var(--studio-panel);
+  --foreground: var(--studio-ink);
+  --card: var(--studio-panel);
+  --card-foreground: var(--studio-ink);
+  --popover: var(--studio-input);
+  --popover-foreground: var(--studio-ink);
+  --popover-border: var(--studio-line-strong);
+  --primary: var(--studio-accent);
+  --primary-foreground: var(--studio-on-action);
+  --secondary: var(--studio-raised);
+  --secondary-foreground: var(--studio-ink);
+  --muted: var(--studio-raised);
+  --muted-foreground: var(--studio-muted);
+  --accent: var(--studio-raised);
+  --accent-foreground: var(--studio-ink);
+  --warning: var(--studio-attention);
+  --border: var(--studio-line);
+  --input: var(--studio-line-strong);
+  --ring: var(--studio-accent);
+  --sidebar: var(--studio-shell);
+  --sidebar-foreground: var(--studio-ink);
+  --sidebar-primary: var(--studio-accent);
+  --sidebar-accent: var(--studio-raised);
+  --sidebar-accent-foreground: var(--studio-ink);
+  --sidebar-border: var(--studio-line);
+  --sidebar-ring: var(--studio-accent);
+
+  --dls-surface: var(--studio-input);
+  --dls-sidebar: var(--studio-shell);
+  --dls-app-bg: var(--studio-shell);
+  --dls-background: var(--studio-panel);
+  --dls-canvas: var(--studio-panel);
+  --dls-surface-muted: var(--studio-raised);
+  --dls-border: var(--studio-line);
+  --dls-text-primary: var(--studio-ink);
+  --dls-text-secondary: var(--studio-muted);
+  --dls-hover: var(--studio-raised);
+  --dls-active: var(--slate-5);
+  --dls-radius: 10px;
+  --dls-radius-lg: 12px;
+  --dls-shell-shadow: var(--studio-pop-shadow);
+  --dls-card-shadow: none;
+
+  --sofia-blue: var(--studio-accent);
+  --sofia-blue-soft: color-mix(in srgb, var(--studio-accent) 14%, transparent);
+  --sofia-outline: var(--studio-line-strong);
+  --radius: 0.5rem;
+}
+
+@theme inline {
+  --color-studio-shell: var(--studio-shell);
+  --color-studio-panel: var(--studio-panel);
+  --color-studio-raised: var(--studio-raised);
+  --color-studio-input: var(--studio-input);
+  --color-studio-line: var(--studio-line);
+  --color-studio-line-strong: var(--studio-line-strong);
+  --color-studio-ink: var(--studio-ink);
+  --color-studio-muted: var(--studio-muted);
+  --color-studio-faint: var(--studio-faint);
+  --color-studio-accent: var(--studio-accent);
+  --color-studio-attention: var(--studio-attention);
+  --color-studio-success: var(--studio-success);
+  --color-studio-danger: var(--studio-danger);
+  --color-studio-added: var(--studio-added);
+  --color-studio-removed: var(--studio-removed);
+  --color-studio-action: var(--studio-action);
+  --color-studio-on-action: var(--studio-on-action);
+}
+
+/* macOS keeps its translucent window, tinted enough that text contrast no
+   longer depends on whatever is behind Sofia. */
+@utility studio-shell {
+  background-color: var(--studio-shell);
+  html.sofia-electron.sofia-platform-mac & {
+    background-color: color-mix(in srgb, var(--studio-shell) 94%, transparent);
+  }
+}
+
+/* The task being dragged: still in its place, but clearly the one in hand. */
+[draggable="true"][data-dragging] {
+  opacity: 0.4;
+}
+
+/* A working task with a plan: how much of it is done. */
+.sofia-plan-ring {
+  display: inline-block; flex-shrink: 0; width: 12px; height: 12px; border-radius: 50%;
+  background: conic-gradient(var(--studio-accent) calc(var(--plan-progress) * 1turn), color-mix(in srgb, var(--studio-accent) 25%, transparent) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.5px));
+}

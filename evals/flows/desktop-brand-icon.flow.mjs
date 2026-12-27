@@ -573,7 +573,7 @@ export default {
           },
           screenshot: {
             name: "frame-3-member-icon-applied-live",
-            requireText: ["Search sessions"],
+            requireText: ["New task"],
           },
         });
       },
@@ -599,7 +599,7 @@ export default {
           },
           screenshot: {
             name: "frame-4-member-wordmark-still-visible",
-            requireText: ["Search sessions"],
+            requireText: ["New task"],
           },
         });
       },
@@ -662,7 +662,7 @@ echo relaunched
               state?.applied === true && state?.sourceUrl === TEST_ICON_URL,
             );
             await ctx.navigateHash("/session");
-            await ctx.waitForText("Search sessions", { timeoutMs: 30_000 });
+            await ctx.waitForText("New task", { timeoutMs: 30_000 });
           },
           assert: async () => {
             ctx.assert(bootState?.applied === true, `Expected cached brand icon after relaunch, got ${JSON.stringify(bootState)}`);
@@ -671,7 +671,7 @@ echo relaunched
           },
           screenshot: {
             name: "frame-5-member-icon-survives-relaunch",
-            requireText: ["Search sessions"],
+            requireText: ["New task"],
           },
         });
       },
@@ -692,7 +692,7 @@ echo relaunched
             await memberRefresh(ctx);
             await waitForBrandIconState(ctx, "brand icon cleared in running member app", (state) => state?.applied === false, 30_000, { refresh: true });
             await ctx.navigateHash("/session");
-            await ctx.waitForText("Search sessions", { timeoutMs: 30_000 });
+            await ctx.waitForText("New task", { timeoutMs: 30_000 });
           },
           assert: async () => {
             const config = await denFetch(ctx, "/v1/me/desktop-config");
@@ -704,7 +704,7 @@ echo relaunched
           },
           screenshot: {
             name: "frame-6-member-icon-cleared",
-            requireText: ["Search sessions"],
+            requireText: ["New task"],
           },
         });
       },

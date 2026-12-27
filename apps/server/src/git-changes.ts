@@ -338,6 +338,13 @@ export async function resolveRepositoryRoot(directory: string): Promise<string |
   }
 }
 
+/** The checked-out branch, or null outside git and on a detached HEAD. */
+export async function readCurrentBranch(directory: string): Promise<string | null> {
+  if (!directory.trim()) return null;
+  const result = await createGitRun(directory)(["symbolic-ref", "--quiet", "--short", "HEAD"]);
+  return result.code === 0 ? result.stdout.trim() || null : null;
+}
+
 export async function isGitRepository(root: string): Promise<boolean> {
   return (await resolveRepositoryRoot(root)) !== null;
 }
@@ -546,7 +553,7 @@ export async function readWorkspaceChangesForRoot(
     repositories.map(async (repositoryRoot) => {
       const run = createGitRun(repositoryRoot);
       const snapshot = await readWorkspaceChanges(run, options);
-      const files = await countUntrackedLines(repositoryRoot, snapshot.files);
+      const files = await countUntrackedLines(repositoryRoot, snapshot.files, options);
       return {
         repositoryId: path.basename(repositoryRoot),
         root: repositoryRoot,
@@ -666,11 +673,21 @@ export async function listTurnCommits(
   return result.stdout.split("\n").map((line) => line.trim()).filter(Boolean);
 }
 
+/** A new file longer than this is listed with its line count but not shown in full. */
+const MAX_UNTRACKED_LINES = 3_000;
+
+function addedFileHunk(text: string[]): DiffHunk {
+  return {
+    header: `@@ -0,0 +1,${text.length} @@`, oldStart: 0, oldLines: 0, newStart: 1, newLines: text.length,
+    lines: text.map((line, index) => ({ type: "add", newLine: index + 1, text: line })),
+  };
+}
+
 /**
  * Untracked files never appear in `git diff`, so `readWorkspaceChanges` reports
  * zero lines for them. A repo-backed producer fills that gap from the bytes.
  */
-export async function countUntrackedLines(root: string, files: WorkspaceFileChange[]): Promise<WorkspaceFileChange[]> {
+export async function countUntrackedLines(root: string, files: WorkspaceFileChange[], options: { includeHunks?: boolean } = {}): Promise<WorkspaceFileChange[]> {
   return Promise.all(
     files.map(async (file) => {
       if (file.status !== "added" || file.additions > 0) return file;
@@ -681,8 +698,9 @@ export async function countUntrackedLines(root: string, files: WorkspaceFileChan
         if (!info.isFile() || info.size > 512 * 1024) return file;
         const contents = await readFile(target, "utf8");
         if (contents.includes("\0")) return { ...file, status: "binary" as ChangeStatus };
-        const lines = contents.length === 0 ? 0 : contents.split("\n").length - (contents.endsWith("\n") ? 1 : 0);
-        return { ...file, additions: lines };
+        const text = contents.length === 0 ? [] : contents.replace(/\n$/, "").split("\n");
+        const hunks = options.includeHunks && text.length > 0 && text.length <= MAX_UNTRACKED_LINES ? [addedFileHunk(text)] : undefined;
+        return { ...file, additions: text.length, ...(hunks ? { hunks } : {}) };
       } catch {
         return file;
       }

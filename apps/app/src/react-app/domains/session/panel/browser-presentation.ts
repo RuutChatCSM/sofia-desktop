@@ -124,7 +124,8 @@ export const MAX_BROWSER_PEEK_HEIGHT = 320;
 /** …and the smallest, so a hug never leaves an unreadable or hard-to-grab card. */
 export const MIN_BROWSER_PEEK_WIDTH = 140;
 export const MIN_BROWSER_PEEK_HEIGHT = 150;
-export const BROWSER_PEEK_RADIUS = 6;
+/** The card is the page in a thin frame, with no title bar. */
+export const BROWSER_PEEK_FRAME = 4;
 /** The card never comes closer than this to the edges of the workspace it floats over. */
 export const BROWSER_PEEK_MARGIN = 16;
 // Resting place before the user drags the card: clear of the workspace header
@@ -266,6 +267,12 @@ export function browserPeekSize(tabViewport?: BrowserViewport | null) {
     width: Math.round(viewport.width * contained * floor),
     height: Math.round(viewport.height * contained * floor),
   };
+}
+
+/** The whole card: the page plus its frame. */
+export function browserPeekCardSize(tabViewport?: BrowserViewport | null) {
+  const page = browserPeekSize(tabViewport);
+  return { width: page.width + 2 * BROWSER_PEEK_FRAME, height: page.height + 2 * BROWSER_PEEK_FRAME };
 }
 
 /** Top-right resting place, used until the user drags the card somewhere else. */

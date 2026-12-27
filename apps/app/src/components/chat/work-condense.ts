@@ -102,7 +102,9 @@ export function condenseWork(
 /** Live turns show only their latest steps; older ones fold behind a count. */
 export const LIVE_STEP_WINDOW = 6
 
-export function windowLiveWork<T>(entries: readonly T[], live: boolean, showAll: boolean): { hidden: number; visible: readonly T[] } {
+export function windowLiveWork<T>(entries: readonly T[], live: boolean, showAll: boolean, keep?: (entry: T) => boolean): { hidden: number; visible: readonly T[] } {
   if (!live || showAll || entries.length <= LIVE_STEP_WINDOW + 1) return { hidden: 0, visible: entries }
-  return { hidden: entries.length - LIVE_STEP_WINDOW, visible: entries.slice(-LIVE_STEP_WINDOW) }
+  const start = entries.length - LIVE_STEP_WINDOW
+  const visible = entries.filter((entry, index) => index >= start || keep?.(entry))
+  return { hidden: entries.length - visible.length, visible }
 }

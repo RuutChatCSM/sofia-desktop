@@ -21,6 +21,7 @@ import {
 import { LinkActionMenu } from "./link-action-menu";
 import { useSelectionStableValue } from "./selection-stability";
 import { splitMarkdownBlocks } from "./stream-blocks";
+import { commandFromCodeBlock, requestTerminal } from "@/react-app/domains/session/terminal/terminal-request";
 
 export { renderHighlightedMarkdownHtml, renderMarkdownHtml } from "./markdown-primitive";
 
@@ -209,6 +210,15 @@ function MarkdownBlockInner({
         const codeBlock = copyButton.closest("[data-sofia-code-block]");
         const code = codeBlock?.querySelector("code");
         void handleCodeBlockCopy(copyButton, code?.textContent ?? "");
+        return;
+      }
+
+      const runButton = event.target.closest("[data-sofia-code-run]");
+      if (runButton) {
+        event.preventDefault();
+        event.stopPropagation();
+        const command = commandFromCodeBlock(runButton.closest("[data-sofia-code-block]")?.querySelector("code")?.textContent ?? "");
+        if (command) requestTerminal({ type: "run", command });
         return;
       }
 

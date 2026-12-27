@@ -8,7 +8,7 @@ import { create } from "zustand";
 import { useSessionActivityStore } from "./status/session-activity-store";
 import type { UIMessage } from "ai";
 
-import type { BackgroundProcess, CodexEvent, CodexPlanItem, CodexSession, CodexSessionClient, CodexSessionStatus, CodexStreamResume } from "@/app/lib/codex-session";
+import type { BackgroundProcess, CodexEvent, CodexPlanItem, CodexSession, CodexSessionClient, CodexSessionStatus, CodexStreamResume, TaskGoal, ContextUse } from "@/app/lib/codex-session";
 import type { WorkspaceEngineSessionErrorPresentation } from "./sync/session-error";
 import {
   baselineFromChanges,
@@ -182,6 +182,10 @@ export type CodexSessionEntry = {
   items: CodexTrackedItem[];
   /** Latest Codex `update_plan` checklist, mirrored into the shared todo cache. */
   plan?: CodexPlanItem[];
+  /** What the task keeps working towards, when it has a goal. */
+  goal?: TaskGoal | null;
+  /** How full the context was after the latest step. */
+  context?: ContextUse;
   /** Unified-exec background processes the server tracks for this session. */
   backgroundProcesses: BackgroundProcess[];
   /** User messages submitted locally but not yet echoed back as a
@@ -229,6 +233,8 @@ type CodexSessionActions = {
   completeItem: (sessionId: string, itemId: string, item: Record<string, unknown>) => void;
   setThreadStatus: (sessionId: string, status: unknown) => void;
   setPlan: (sessionId: string, plan: CodexPlanItem[]) => void;
+  setGoal: (sessionId: string, goal: TaskGoal | null) => void;
+  setContext: (sessionId: string, context: ContextUse) => void;
   startTurn: (sessionId: string) => void;
   completeTurn: (sessionId: string, outcome?: "completed" | "cancelled" | "failed") => void;
   failSession: (sessionId: string, message: string, turnId?: string) => void;
@@ -378,6 +384,19 @@ export const useCodexSessionStore = create<CodexSessionStore>((set, get) => ({
       const entry = state.sessions[sessionId];
       if (!entry) return state;
       return { sessions: { ...state.sessions, [sessionId]: { ...entry, plan } } };
+    }),
+
+  setContext: (sessionId, context) =>
+    set((state) => {
+      const entry = state.sessions[sessionId];
+      return entry ? { sessions: { ...state.sessions, [sessionId]: { ...entry, context } } } : state;
+    }),
+
+  setGoal: (sessionId, goal) =>
+    set((state) => {
+      const entry = state.sessions[sessionId];
+      if (!entry) return state;
+      return { sessions: { ...state.sessions, [sessionId]: { ...entry, goal } } };
     }),
 
   applyDelta: (sessionId, text) =>
@@ -736,6 +755,12 @@ export async function runCodexStream(
             // Update_plan checklist: keep it on the entry so the transcript
             // adapter can mirror it into the shared todo cache.
             s.setPlan(event.sessionId, event.plan);
+            break;
+          case "context.updated":
+            s.setContext(event.sessionId, { contextTokens: event.contextTokens, contextWindow: event.contextWindow });
+            break;
+          case "goal.updated":
+            s.setGoal(event.sessionId, event.goal);
             break;
           case "backgroundProcesses":
             s.setBackgroundProcesses(event.sessionId, event.processes);

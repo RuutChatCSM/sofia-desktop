@@ -1,10 +1,12 @@
 /** @jsxImportSource react */
+import type { TaskMode } from "@/app/lib/codex-session";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 
-import { createCodexSessionClient, isThreadWriterConflictError, type CodexEngineConfigWire } from "@/app/lib/codex-session";
+import { createCodexSessionClient, isThreadWriterConflictError, type CodexEngineConfigWire, type CodexSessionClient } from "@/app/lib/codex-session";
 import { setCodexAbortHandler, setCodexForkHandler } from "@/app/lib/engine-session";
 import { refreshBackgroundProcesses, setCodexClient, useCodexSessionStore } from "./codex-session-store";
+import { useWorkbenchStore } from "./chat/workbench-store";
 import { syncCodexTranscriptToCache, ensureCodexTranscriptCached } from "./sync/codex-transcript-adapter";
 import { syncCodexWorkspace } from "./sync/codex-workspace-sync";
 import { changedSessionIds } from "./sync/transcript-mirror";
@@ -18,6 +20,24 @@ export type CodexEngineEndpoint = {
   workspaceId: string;
   displayWorkspaceId?: string;
 };
+
+/** Read a task's history when it comes on screen, in either half of a split. */
+function useOpenedTask(client: CodexSessionClient | null, activeSessionId: string | null | undefined, displayWorkspaceId: string | null | undefined) {
+  const activeSessionKnown = useCodexSessionStore((state) =>
+    Boolean(activeSessionId && state.sessions[activeSessionId]),
+  );
+  useEffect(() => {
+    if (!client || !activeSessionKnown || !activeSessionId?.startsWith("codex-")) return;
+    useCodexSessionStore.getState().noteSessionOpened(activeSessionId);
+    const entry = useCodexSessionStore.getState().sessions[activeSessionId];
+    const workspaceId = displayWorkspaceId ?? entry?.session.workspaceId;
+    if (!workspaceId) return;
+    void ensureCodexTranscriptCached(client, workspaceId, activeSessionId);
+    // Opening a task reconciles background processes: the renderer's cache is
+    // transient, the server registry is authoritative.
+    void refreshBackgroundProcesses(activeSessionId);
+  }, [activeSessionId, activeSessionKnown, client, displayWorkspaceId]);
+}
 
 /**
  * Wires the Sofia session store to a workspace's engine: loads existing
@@ -174,20 +194,9 @@ export function useCodexEngine(
   // one-shot write that may already be gone. A task opened by URL (reload,
   // deep link) is known before the session list arrives, and the restore
   // needs its entry — so re-run once the entry exists.
-  const activeSessionKnown = useCodexSessionStore((state) =>
-    Boolean(activeSessionId && state.sessions[activeSessionId]),
-  );
-  useEffect(() => {
-    if (!client || !activeSessionKnown || !activeSessionId?.startsWith("codex-")) return;
-    useCodexSessionStore.getState().noteSessionOpened(activeSessionId);
-    const entry = useCodexSessionStore.getState().sessions[activeSessionId];
-    const workspaceId = displayWorkspaceId ?? entry?.session.workspaceId;
-    if (!workspaceId) return;
-    void ensureCodexTranscriptCached(client, workspaceId, activeSessionId);
-    // Opening a task reconciles background processes: the renderer's cache is
-    // transient, the server registry is authoritative.
-    void refreshBackgroundProcesses(activeSessionId);
-  }, [activeSessionId, activeSessionKnown, client, displayWorkspaceId]);
+  useOpenedTask(client, activeSessionId, displayWorkspaceId);
+  const splitSessionId = useWorkbenchStore((state) => state.workspaceId === displayWorkspaceId ? state.splitSessionId : null);
+  useOpenedTask(client, splitSessionId, displayWorkspaceId);
 
   // All store hooks must run at the top with stable selectors; a selector that
   // builds a new array each call makes useSyncExternalStore loop forever.
@@ -266,7 +275,7 @@ export function useCodexEngine(
         }
       : null,
     prompt: client
-      ? async (sessionId: string, text: string, selection?: { model?: string; providerId?: string }, images?: string[]) => {
+      ? async (sessionId: string, text: string, selection?: { model?: string; providerId?: string; effort?: string; mode?: TaskMode }, images?: string[]) => {
           useCodexSessionStore.setState((state) => {
             const entry = state.sessions[sessionId];
             return entry ? { sessions: { ...state.sessions, [sessionId]: { ...entry, warning: undefined } } } : state;

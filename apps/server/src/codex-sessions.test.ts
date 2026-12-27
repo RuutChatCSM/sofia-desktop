@@ -30,6 +30,8 @@ function readCallLog(path: string): string[] {
 type FakeCodexOptions = {
   /** Append every requested method here so tests can assert what was called. */
   logPath?: string;
+  /** Append `method params` for every request, so tests can assert payloads. */
+  paramsLogPath?: string;
   /** Append every turn input (prompt/steer) here so tests can assert its shape. */
   inputLogPath?: string;
   /** Append every `thread/settings/update` payload so tests can assert the pair. */
@@ -71,6 +73,7 @@ async function writeFakeCodex(
     "const rl = createInterface({ input: process.stdin });",
     "const notifications = " + JSON.stringify(notifications) + ";",
     "const logPath = " + JSON.stringify(options.logPath ?? null) + ";",
+    "const paramsLogPath = " + JSON.stringify(options.paramsLogPath ?? null) + ";",
     "const inputLogPath = " + JSON.stringify(options.inputLogPath ?? null) + ";",
     "const forkLogPath = " + JSON.stringify(options.forkLogPath ?? null) + ";",
     "const settingsLogPath = " + JSON.stringify(options.settingsLogPath ?? null) + ";",
@@ -94,6 +97,11 @@ async function writeFakeCodex(
     "  let msg;",
     "  try { msg = JSON.parse(line); } catch { return; }",
     "  if (logPath) appendFileSync(logPath, msg.method + '\\n');",
+    "  if (paramsLogPath) appendFileSync(paramsLogPath, msg.method + ' ' + JSON.stringify(msg.params ?? {}) + '\\n');",
+    "  if (msg.method === 'thread/goal/set') {",
+    "    if (msg.params.objective === 'fail goal') { send({ jsonrpc: '2.0', id: msg.id, error: { code: -32600, message: 'goals feature is disabled' } }); return; }",
+    "    send({ jsonrpc: '2.0', id: msg.id, result: { goal: { objective: msg.params.objective ?? 'kept', status: msg.params.status ?? 'active', tokensUsed: 5, timeUsedSeconds: 1 } } }); return;",
+    "  }",
     "  if (msg.method === 'initialize') {",
     "    send({ jsonrpc: '2.0', id: msg.id, result: { userAgent: 'fake-codex', codexHome: '/tmp/fake-codex-home' } });",
     "  } else if (msg.method === 'thread/start') {",
@@ -116,6 +124,13 @@ async function writeFakeCodex(
     "      emitNotifications(threadId, turnId, turnSpecific);",
     "      if (!hold) send({ jsonrpc: '2.0', method: 'turn/completed', params: { threadId, turnId } });",
     "    }, 30);",
+    "  } else if (msg.method === 'review/start') {",
+    "    // Like the engine: the reviewer's own turn starts inside the review, and only the review completes.",
+    "    const threadId = msg.params.threadId;",
+    "    send({ jsonrpc: '2.0', id: msg.id, result: { turn: { id: 'review-1' }, reviewThreadId: threadId } });",
+    "    send({ jsonrpc: '2.0', method: 'turn/started', params: { threadId, turn: { id: 'review-1' } } });",
+    "    send({ jsonrpc: '2.0', method: 'turn/started', params: { threadId, turn: { id: 'reviewer-inner' } } });",
+    "    setTimeout(() => send({ jsonrpc: '2.0', method: 'turn/completed', params: { threadId, turn: { id: 'review-1', status: 'completed' } } }), 30);",
     "  } else if (msg.method === 'thread/fork') {",
     "    if (forkLogPath) appendFileSync(forkLogPath, JSON.stringify(msg.params) + '\\n');",
     "    send({ jsonrpc: '2.0', id: msg.id, result: { threadId: 'forked-' + (++id) } });",
@@ -248,6 +263,91 @@ describe("CodexSessionManager", () => {
         { step: "Check the commands", status: "completed" },
         { step: "Report findings", status: "pending" },
       ]);
+    } finally {
+      await manager.close();
+    }
+  });
+
+  /** Params of every request with this method, in order. */
+  async function sentParams(path: string, method: string): Promise<Array<Record<string, any>>> {
+    return readCallLog(path).filter((line) => line.startsWith(`${method} `)).map((line) => JSON.parse(line.slice(method.length + 1)));
+  }
+
+  async function settle(manager: CodexSessionManager, sessionId: string) {
+    const deadline = Date.now() + 3000;
+    while (Date.now() < deadline && manager.getSession(sessionId)?.status === "running") await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+
+  test("modes: ask cannot write, plan is entered and left explicitly, build stays untouched", async () => {
+    const root = await createRoot();
+    const log = join(root, "params.log");
+    const bin = await writeFakeCodex(root, [], { paramsLogPath: log });
+    const manager = new CodexSessionManager({ bin, cwd: root, interpreter: process.execPath });
+    try {
+      const { id } = await manager.createSession({ title: "Modes", workspaceId: "ws_1", model: "m1", providerId: "p1" });
+      for (const mode of ["build", "ask", "plan", "build", "build"] as const) {
+        await manager.prompt(id, `do ${mode}`, { mode, effort: "high" });
+        await settle(manager, id);
+      }
+      const turns = await sentParams(log, "turn/start");
+      expect(turns.map((turn) => turn.sandboxPolicy.type)).toEqual([turns[0]?.sandboxPolicy.type, "readOnly", turns[0]?.sandboxPolicy.type, turns[0]?.sandboxPolicy.type, turns[0]?.sandboxPolicy.type]);
+      expect(turns[0]?.sandboxPolicy.type).not.toBe("readOnly");
+      expect(turns[1]?.approvalPolicy).toBe("never");
+      expect(turns.map((turn) => turn.collaborationMode?.mode)).toEqual([undefined, undefined, "plan", "default", undefined]);
+      expect(turns[2]?.collaborationMode.settings).toEqual({ model: "m1", reasoning_effort: "high", developer_instructions: null });
+    } finally {
+      await manager.close();
+    }
+  });
+
+  test("goal: set after the turn starts, then paused, resumed and cleared", async () => {
+    const root = await createRoot();
+    const log = join(root, "params.log");
+    const bin = await writeFakeCodex(root, [], { paramsLogPath: log });
+    const manager = new CodexSessionManager({ bin, cwd: root, interpreter: process.execPath });
+    const goals: unknown[] = [];
+    const warnings: string[] = [];
+    manager.on((event) => {
+      if (event.type === "goal.updated") goals.push(event.goal?.status ?? null);
+      if (event.type === "warning") warnings.push(event.message);
+    });
+    try {
+      const { id } = await manager.createSession({ title: "Goal", workspaceId: "ws_1" });
+      await manager.prompt(id, "ship it", { mode: "goal" });
+      const order = readCallLog(log).map((line) => line.split(" ")[0]);
+      expect(order.indexOf("thread/goal/set")).toBeGreaterThan(order.indexOf("turn/start"));
+      expect((await sentParams(log, "thread/goal/set"))[0]).toMatchObject({ objective: "ship it", status: "active" });
+      await settle(manager, id);
+      await manager.updateGoal(id, { status: "paused" });
+      await manager.updateGoal(id, { status: "active" });
+      await manager.clearGoal(id);
+      expect(goals).toEqual(["active", "paused", "active", null]);
+
+      await manager.prompt(id, "fail goal", { mode: "goal" });
+      expect(warnings).toHaveLength(1);
+      expect(manager.getSession(id)?.status).not.toBe("error");
+    } finally {
+      await manager.close();
+    }
+  });
+
+  test("compact and review are refused while the task is running", async () => {
+    const root = await createRoot();
+    const log = join(root, "params.log");
+    const bin = await writeFakeCodex(root, [], { paramsLogPath: log });
+    const manager = new CodexSessionManager({ bin, cwd: root, interpreter: process.execPath });
+    try {
+      const { id } = await manager.createSession({ title: "Review", workspaceId: "ws_1" });
+      await manager.compact(id);
+      await manager.reviewChanges(id);
+      expect((await sentParams(log, "review/start"))[0]?.target).toEqual({ type: "uncommittedChanges" });
+      expect(await sentParams(log, "thread/compact/start")).toHaveLength(1);
+      expect(manager.getSession(id)?.status).toBe("running");
+      for (let i = 0; i < 100 && manager.getSession(id)?.status === "running"; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(manager.getSession(id)?.status).toBe("idle");
+      await manager.prompt(id, "hold");
+      await expect(manager.compact(id)).rejects.toThrow("still running");
+      await expect(manager.reviewChanges(id)).rejects.toThrow("still running");
     } finally {
       await manager.close();
     }

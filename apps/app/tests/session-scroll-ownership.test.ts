@@ -30,8 +30,11 @@ describe("one vertical scroll owner", () => {
 
   test("the session transcript is the scrolling region", () => {
     const source = readFileSync(sessionSurfacePath, "utf8");
-    const scrollers = source.match(/overflow-y-auto/g) ?? [];
-    expect(scrollers).toHaveLength(1);
+    // The new-session screen scrolls its own starters, but only while there is
+    // no conversation, and beside the transcript rather than inside it.
+    const [conversation = "", blankScreen = ""] = source.split("{blank ? (\n        <div className=\"min-h-0 flex-[5]");
+    expect(conversation.match(/overflow-y-auto/g) ?? []).toHaveLength(1);
+    expect(blankScreen.match(/overflow-y-auto/g) ?? []).toHaveLength(1);
   });
 });
 

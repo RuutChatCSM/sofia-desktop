@@ -252,7 +252,11 @@ describe("untracked files are counted from the bytes", () => {
     ]);
 
     expect(files[0]).toMatchObject({ additions: 3 });
+    expect(files[0]?.hunks).toBeUndefined();
     expect(files[1]).toMatchObject({ status: "binary" });
     expect(files[2]).toMatchObject({ additions: 0 });
+
+    const [shown] = await countUntrackedLines(root, [{ path: "notes.txt", status: "added", additions: 0, deletions: 0 }], { includeHunks: true });
+    expect(shown?.hunks?.[0]?.lines).toEqual(["one", "two", "three"].map((text, index) => ({ type: "add", newLine: index + 1, text })));
   });
 });

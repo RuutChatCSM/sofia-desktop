@@ -1,5 +1,7 @@
 /** @jsxImportSource react */
 import { useRef, useState } from "react";
+import { toast } from "@/components/ui/sonner";
+import { taskAttachment, type DraggedTask } from "@/react-app/domains/session/task-context";
 import { ProjectComposerStrip } from "./project-composer-strip";
 import type { Agent } from "@/app/lib/engine-types";
 
@@ -38,6 +40,9 @@ export type NewTaskComposerContext = {
   workspaceRoot?: string;
   projects?: readonly { id: string; name: string; path: string }[];
   onSelectProject?: (id: string) => void;
+  /** Pick a folder to work in that is not a project yet. */
+  onAddProject?: () => void;
+  onOpenTask?: (sessionId: string) => void;
   mentions?: Record<string, ComposerMentionKind>;
   onMentionsChange?: React.Dispatch<React.SetStateAction<Record<string, ComposerMentionKind>>>;
   pastedText?: PastedTextChip[];
@@ -110,6 +115,8 @@ export function NewTaskComposer(props: NewTaskComposerProps) {
   const [localPastedText, setLocalPastedText] = useState<PastedTextChip[]>([]);
   const pastedText = props.context?.pastedText ?? localPastedText;
   const setPastedText = props.context?.onPastedTextChange ?? setLocalPastedText;
+  const draftRef = useRef(props.draft);
+  draftRef.current = props.draft;
   const skillsConnectPushRef = useRef(0);
   const mcpConnectPushRef = useRef(0);
   const pluginConnectPushRef = useRef(0);
@@ -186,6 +193,18 @@ export function NewTaskComposer(props: NewTaskComposerProps) {
     const plugins = connectPluginsForComposer(cachedConnect.plugins);
     setImportedPlugins(plugins);
     return plugins;
+  };
+
+  const handleAddChat = (task: DraggedTask) => {
+    if (!workspaceClient) return;
+    const rest = props.draft.replace(/@([^\s@]*)$/, "");
+    props.onDraftChange(rest);
+    void taskAttachment(workspaceClient, task).then((attachment) => {
+      setAttachments((current) => [...current.filter((entry) => entry.id !== attachment.id), attachment]);
+      // Read again: more may have been typed while the chat was fetched.
+      const marker = `[attachment ${attachment.id}]`;
+      if (!draftRef.current.includes(marker)) props.onDraftChange(`${draftRef.current}${marker}`);
+    }).catch((error: unknown) => toast.error("Couldn’t add that chat", { description: error instanceof Error ? error.message : undefined }));
   };
 
   const handleInsertMention = (kind: ComposerMentionKind, value: string) => {
@@ -289,7 +308,6 @@ export function NewTaskComposer(props: NewTaskComposerProps) {
 
   return (
     <div className="w-full">
-      {context ? <ProjectComposerStrip context={context} /> : null}
     <ReactSessionComposer
       draft={props.draft}
       mentions={mentions}
@@ -348,6 +366,8 @@ export function NewTaskComposer(props: NewTaskComposerProps) {
       recentFiles={[]}
       searchFiles={context?.searchFiles ?? emptyFiles}
       onInsertMention={handleInsertMention}
+      workspaceId={workspaceId}
+      onAddChat={workspaceClient ? handleAddChat : undefined}
       onPasteText={handlePasteText}
       onUnsupportedFileLinks={handleUnsupportedFileLinks}
       pastedText={pastedText}
@@ -360,6 +380,7 @@ export function NewTaskComposer(props: NewTaskComposerProps) {
       flush
       draftScopeKey="new-task"
     />
+      {context ? <ProjectComposerStrip context={context} className="mt-2" /> : null}
     </div>
   );
 }

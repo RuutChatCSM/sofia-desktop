@@ -670,10 +670,10 @@ export function createEngineClient(options: EngineClientOptions) {
         const id = workspaceId();
         if (!id) return failResult("Workspace is not mounted on this server.", "/sessions");
         return await request<Record<string, never>>(
-          `${workspacePath(id)}/codex/sessions/${encodeURIComponent(params.sessionID)}/prompt`,
+          `${workspacePath(id)}/codex/sessions/${encodeURIComponent(params.sessionID)}/compact`,
           {
             method: "POST",
-            body: { text: "/compact", providerId: params.providerID, model: params.modelID },
+            body: {},
             timeoutMs: 60_000,
           },
         );

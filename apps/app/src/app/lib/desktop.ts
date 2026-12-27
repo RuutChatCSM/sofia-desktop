@@ -49,7 +49,6 @@ import type {
   BrowserAgentState,
   BrowserRect,
   BrowserPanOffset,
-  BrowserPeekChrome,
   BrowserPeekPointer,
   BrowserPresentationMode,
   BrowserSessionDockLayout,
@@ -206,8 +205,6 @@ declare global {
         listTabs?: () => Promise<BrowserTabSyncState[]>;
         setViewport?: (tabId: string, viewport: BrowserViewport) => Promise<BrowserViewport>;
         setPresentation?: (mode: BrowserPresentationMode) => Promise<BrowserPresentationMode>;
-        /** Content for the floating preview's hover chrome (title, status, corners). */
-        setPeekChrome?: (chrome: BrowserPeekChrome) => Promise<boolean>;
         /** Tell the native session dock which session to render. */
         setSessionDockTarget?: (target: BrowserSessionDockTarget) => Promise<boolean>;
         /** Dock renderer controls: size, drag, and returning to the chat shell. */
@@ -253,10 +250,6 @@ declare global {
         onBrowserTabActivated?: (callback: (event: { tabId?: string; scopeId?: string }) => void) => () => void;
         /** Every tab is gone (closed or destroyed). */
         onBrowserTabsClosed?: (callback: () => void) => () => void;
-        /** A human clicked the floating preview; agent CDP input never fires this. */
-        onBrowserPeekActivated?: (callback: (intent?: "expand") => void) => () => void;
-        /** A human dismissed the floating preview. The browser itself keeps running. */
-        onBrowserPeekHidden?: (callback: () => void) => () => void;
         /**
          * Raw pointer motion on the floating preview, in renderer CSS pixels
          * relative to where the drag started. Presentation turns this into
@@ -269,6 +262,7 @@ declare global {
         write?: (terminalId: string, data: string) => Promise<void>;
         resize?: (terminalId: string, cols: number, rows: number) => Promise<void>;
         kill?: (terminalId: string) => Promise<void>;
+        foreground?: (terminalId: string) => Promise<{ name: string; busy: boolean } | null>;
         onData?: (callback: (payload: { terminalId: string; data: string }) => void) => () => void;
         onExit?: (callback: (payload: { terminalId: string; exitCode: number | null; signal?: number }) => void) => () => void;
       };

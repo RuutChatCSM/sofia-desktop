@@ -138,7 +138,7 @@ describe("codex workspace engine configuration", () => {
       await applyCodexWorkspaceMcpConfiguration(config, WORKSPACE_ID);
 
       const before = await readFile(configFile, "utf8");
-      expect(before).toContain("multi_agent_v2 = true");
+      expect(before).toContain("multi_agent_v2 = { enabled = true");
       expect(before).toContain("[tools.update_plan]");
 
       // What Settings sends when the user switches a capability off.
@@ -149,7 +149,7 @@ describe("codex workspace engine configuration", () => {
       await applyCodexWorkspaceMcpConfiguration(config, WORKSPACE_ID);
 
       const after = await readFile(configFile, "utf8");
-      expect(after).not.toContain("multi_agent_v2 = true");
+      expect(after).not.toContain("multi_agent_v2 = { enabled = true");
       expect(after).not.toContain("[tools.update_plan]");
       // Experimental capabilities stay off; with every default disabled the
       // empty table is omitted entirely rather than left behind as a stub.

@@ -252,7 +252,7 @@ export async function prepareCodexConfigToml(
     // Engine built-ins the desktop surfaces (todo panel, pending permissions,
     // subagents). Applied after regeneration so a hand-edited config.toml or a
     // provider change cannot drop them.
-    toml = applyEngineCapabilitiesToml(toml, runtimeEngineFeatureOverrides(runtimeConfig));
+    toml = applyEngineCapabilitiesToml(toml, runtimeEngineFeatureOverrides(runtimeConfig), runtimeConfig.delegation);
     const memoryModel = engineConfig.model ?? pickDefaultCodexProvider(Object.fromEntries(Object.entries(runtimeConfig.provider ?? {}).filter((entry): entry is [string, Record<string, unknown>] => isRecord(entry[1]))))?.model ?? null;
     toml = applyLocalMemoryToml(toml, runtimeConfig.memories, memoryModel);
     // Models the user connected that the engine's vendored catalog cannot know.

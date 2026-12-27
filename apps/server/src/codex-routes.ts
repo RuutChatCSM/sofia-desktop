@@ -1,3 +1,5 @@
+import { isTaskMode, type TaskGoal, type TaskMode } from "./codex-task-mode.js";
+import { TurnUndoConflictError } from "./turn-changes.js";
 import type { DurableTurnOutcome } from "./codex-turn-outcomes.js";
 // Codex engine routes: an additive HTTP surface for the codex runtime that
 // lives alongside the engine routes. Exposes:
@@ -10,6 +12,9 @@ import type { DurableTurnOutcome } from "./codex-turn-outcomes.js";
 import { randomUUID } from "node:crypto";
 
 import { removeCodexAuthKey, setCodexAuthKey } from "./codex-auth-store.js";
+import { taskPullRequests } from "./task-pull-requests.js";
+import { readProjectState } from "./project-state.js";
+import { usageCost, type TaskUsage } from "./task-usage.js";
 import { getCatalogProvider, listCatalogProviders } from "./models-dev-catalog.js";
 import { catalogProvider, providerAuthMethodsById } from "./provider-catalog.js";
 import { discoverProviderModels, ensureProviderModels, mergeProviderModelMetadata } from "./codex-model-discovery.js";
@@ -34,6 +39,7 @@ import {
   snapshotWorkspaceTrees,
   type RepositoryBaseline,
   snapshotWorkspaceTree,
+  readCurrentBranch,
 } from "./git-changes.js";
 import { CodexSteerError, CodexThreadBusyError, MAX_TRANSCRIPT_ITEMS, isCodexSessionId } from "./codex-sessions.js";
 import type { CodexAttentionHub } from "./codex-attention.js";
@@ -58,11 +64,19 @@ export interface CodexSessionRegistry {
     listArchivedSessions?: () => Promise<CodexSession[]>;
     listQuestions?: () => CodexQuestion[];
     respondQuestion?: (requestId: string, answers: string[][]) => void;
+    getUsage?: (sessionId: string) => Promise<TaskUsage | null>;
     getSubagents?: (parentSessionId: string) => CodexSession[];
-    refreshSubagents?: (parentSessionId: string) => Promise<CodexSession[]>;
+    pollSubagents?: (parentSessionId: string) => Promise<CodexSession[]>;
     getSession?: (sessionId: string) => CodexSession | null | undefined;
     createSession: (input: { title: string; prompt?: string; workspaceId: string; cwd?: string; model?: string; providerId?: string }) => Promise<CodexSession>;
-    prompt: (sessionId: string, text: string, opts?: { model?: string; providerId?: string; effort?: string; images?: string[] }) => Promise<CodexSession>;
+    prompt: (sessionId: string, text: string, opts?: { model?: string; providerId?: string; effort?: string; images?: string[]; mode?: TaskMode }) => Promise<CodexSession>;
+    getGoal?: (sessionId: string) => Promise<TaskGoal | null>;
+    updateGoal?: (sessionId: string, change: { objective?: string; status?: "active" | "paused" }) => Promise<TaskGoal | null>;
+    clearGoal?: (sessionId: string) => Promise<void>;
+    compact?: (sessionId: string) => Promise<void>;
+    reviewChanges?: (sessionId: string) => Promise<void>;
+    commitTurnChanges?: (sessionId: string, turnId: string, message: string) => Promise<{ files: number; commit: string }>;
+    undoTurnChanges?: (sessionId: string, turnId: string, options?: { redo?: boolean; path?: string }) => Promise<{ files: number }>;
     steer: (sessionId: string, text: string, images?: string[]) => Promise<CodexSession>;
     abort: (sessionId: string) => Promise<void>;
     delete: (sessionId: string) => Promise<void>;
@@ -71,6 +85,7 @@ export interface CodexSessionRegistry {
     forkSession: (sessionId: string, options?: { messageId?: string | null }) => Promise<CodexSession>;
     getSessionItems: (sessionId: string, options?: { limit?: number }) => Promise<Array<{ turnId: string; item: Record<string, unknown> }>>;
     getSubagentItems?: (sessionId: string, threadId: string) => Promise<Array<{ turnId: string; item: Record<string, unknown> }>>;
+    stopSubagent?: (parentSessionId: string, threadId: string) => Promise<void>;
     getTurnOutcomes?: (sessionId: string) => Promise<DurableTurnOutcome[]>;
     getSessionPlan: (sessionId: string) => Promise<CodexPlanItem[] | null>;
     getTurnChanges: (sessionId: string) => Promise<TurnChangeRecord[]>;
@@ -158,6 +173,7 @@ export function registerCodexRoutes(options: RegisterCodexRoutesOptions): void {
       if (error instanceof CodexThreadBusyError) {
         throw new ApiError(409, "thread_writer_conflict", error.message, { threadId: error.threadId });
       }
+      if (error instanceof TurnUndoConflictError) throw new ApiError(409, "undo_conflict", error.message);
       console.error("[sofia-server] Sofia request failed:", error instanceof Error ? error.message : String(error));
       throw new ApiError(502, "sofia_request_failed", "Sofia request failed", {
         cause: error instanceof Error ? error.message : String(error),
@@ -274,6 +290,8 @@ export function registerCodexRoutes(options: RegisterCodexRoutesOptions): void {
     // to an empty string. Demanding text produced a hard 400 that the client then
     // retried, which is the "text is required" loop.
     if (!text && !images?.length) throw new ApiError(400, "invalid_payload", "text is required");
+    if (body.mode !== undefined && !isTaskMode(body.mode)) throw new ApiError(400, "invalid_payload", "unknown mode");
+    const mode = isTaskMode(body.mode) ? body.mode : undefined;
     const manager = await workspaceManager(ctx.params.id);
     if (!isCodexSessionId(ctx.params.sessionId)) throw notFound("unknown codex session");
     const session = await sofiaRequest(() => manager.prompt(ctx.params.sessionId, text, {
@@ -281,8 +299,94 @@ export function registerCodexRoutes(options: RegisterCodexRoutesOptions): void {
       providerId: optionalStringField(body, "providerId"),
       effort: codexReasoningEffortField(body),
       images,
+      ...(mode ? { mode } : {}),
     }));
     return jsonResponse({ ok: true, session });
+  });
+
+  // The goal a task keeps working towards.
+  addRoute(routes, "GET", "/workspace/:id/codex/sessions/:sessionId/usage", "client", async (ctx) => {
+    const manager = await workspaceManager(ctx.params.id);
+    if (!isCodexSessionId(ctx.params.sessionId)) throw notFound("unknown codex session");
+    const usage = await manager.getUsage?.(ctx.params.sessionId) ?? null;
+    if (!usage) return jsonResponse({ ok: true, usage: null });
+    const cost = await usageCost(usage, async (provider, model) =>
+      (await getCatalogProvider(provider).catch(() => null))?.models.find((entry) => entry.id === model)?.price ?? null);
+    const { contextTokens, contextWindow, totalTokens } = usage;
+    return jsonResponse({ ok: true, usage: { contextTokens, contextWindow, totalTokens, cost } });
+  });
+
+  // Across projects: the task list shows them all together.
+  addRoute(routes, "GET", "/pull-requests", "client", async () => jsonResponse({ ok: true, pullRequests: await taskPullRequests().list() }));
+
+  addRoute(routes, "GET", "/workspace/:id/project-state", "client", async (ctx) => {
+    const workspace = options.config.workspaces.find((candidate) => candidate.id === ctx.params.id);
+    if (!workspace) throw notFound("unknown workspace");
+    return jsonResponse({ ok: true, repositories: await readProjectState(workspace.path?.trim() ?? "") });
+  });
+
+  addRoute(routes, "GET", "/workspace/:id/codex/sessions/:sessionId/goal", "client", async (ctx) => {
+    const manager = await workspaceManager(ctx.params.id);
+    if (!isCodexSessionId(ctx.params.sessionId)) throw notFound("unknown codex session");
+    return jsonResponse({ ok: true, goal: await sofiaRequest(async () => await manager.getGoal?.(ctx.params.sessionId) ?? null) });
+  });
+
+  addRoute(routes, "POST", "/workspace/:id/codex/sessions/:sessionId/goal", "client", async (ctx) => {
+    ensureWritable(options.config);
+    requireClientScope(ctx, "collaborator");
+    if (!isCodexSessionId(ctx.params.sessionId)) throw notFound("unknown codex session");
+    const body = await readJsonBody(ctx.request);
+    const manager = await workspaceManager(ctx.params.id);
+    if (body.status === "cleared") {
+      await sofiaRequest(async () => await manager.clearGoal?.(ctx.params.sessionId));
+      return jsonResponse({ ok: true, goal: null });
+    }
+    const objective = optionalStringField(body, "objective")?.trim();
+    const status = body.status === "active" || body.status === "paused" ? body.status : undefined;
+    if (!objective && !status) throw new ApiError(400, "invalid_payload", "objective or status is required");
+    const goal = await sofiaRequest(async () => await manager.updateGoal?.(ctx.params.sessionId, {
+      ...(objective ? { objective } : {}),
+      ...(status ? { status } : {}),
+    }) ?? null);
+    return jsonResponse({ ok: true, goal });
+  });
+
+  for (const action of ["compact", "review"] as const) {
+    addRoute(routes, "POST", `/workspace/:id/codex/sessions/:sessionId/${action}`, "client", async (ctx) => {
+      ensureWritable(options.config);
+      requireClientScope(ctx, "collaborator");
+      if (!isCodexSessionId(ctx.params.sessionId)) throw notFound("unknown codex session");
+      const manager = await workspaceManager(ctx.params.id);
+      await sofiaRequest(async () => action === "compact"
+        ? await manager.compact?.(ctx.params.sessionId)
+        : await manager.reviewChanges?.(ctx.params.sessionId));
+      return jsonResponse({ ok: true });
+    });
+  }
+
+  addRoute(routes, "POST", "/workspace/:id/codex/sessions/:sessionId/changes/:turnId/commit", "client", async (ctx) => {
+    ensureWritable(options.config);
+    requireClientScope(ctx, "collaborator");
+    if (!isCodexSessionId(ctx.params.sessionId)) throw notFound("unknown codex session");
+    const message = optionalStringField(await readJsonBody(ctx.request), "message")?.trim();
+    if (!message) throw new ApiError(400, "invalid_payload", "message is required");
+    const manager = await workspaceManager(ctx.params.id);
+    const result = await sofiaRequest(async () => await manager.commitTurnChanges?.(ctx.params.sessionId, ctx.params.turnId, message));
+    return jsonResponse({ ok: true, files: result?.files ?? 0, commit: result?.commit ?? "" });
+  });
+
+  // Take back exactly what one turn changed, or put it back.
+  addRoute(routes, "POST", "/workspace/:id/codex/sessions/:sessionId/changes/:turnId/undo", "client", async (ctx) => {
+    ensureWritable(options.config);
+    requireClientScope(ctx, "collaborator");
+    if (!isCodexSessionId(ctx.params.sessionId)) throw notFound("unknown codex session");
+    const body = await readJsonBody(ctx.request).catch(() => null);
+    const manager = await workspaceManager(ctx.params.id);
+    const result = await sofiaRequest(async () => await manager.undoTurnChanges?.(ctx.params.sessionId, ctx.params.turnId, {
+      redo: body?.redo === true,
+      ...(typeof body?.path === "string" && body.path ? { path: body.path } : {}),
+    }));
+    return jsonResponse({ ok: true, files: result?.files ?? 0 });
   });
 
   // Steer an in-flight turn with a follow-up message (codex `turn/steer`).
@@ -328,7 +432,7 @@ export function registerCodexRoutes(options: RegisterCodexRoutesOptions): void {
   addRoute(routes, "GET", "/workspace/:id/codex/sessions/:sessionId/subagents", "client", async (ctx) => {
     const manager = await workspaceManager(ctx.params.id);
     if (!isCodexSessionId(ctx.params.sessionId)) throw notFound("unknown codex session");
-    const refresh = manager.refreshSubagents?.bind(manager);
+    const refresh = manager.pollSubagents?.bind(manager);
     const sessions = refresh
       ? await sofiaRequest(() => refresh(ctx.params.sessionId))
       : manager.getSubagents?.(ctx.params.sessionId) ?? [];
@@ -341,6 +445,15 @@ export function registerCodexRoutes(options: RegisterCodexRoutesOptions): void {
     const readHistory = manager.getSubagentItems?.bind(manager);
     if (!readHistory) throw notFound("subagent history unavailable");
     return jsonResponse({ ok: true, items: await sofiaRequest(() => readHistory(ctx.params.sessionId, ctx.params.threadId)) });
+  });
+
+  addRoute(routes, "POST", "/workspace/:id/codex/sessions/:sessionId/subagents/:threadId/stop", "client", async (ctx) => {
+    const manager = await workspaceManager(ctx.params.id);
+    if (!isCodexSessionId(ctx.params.sessionId)) throw notFound("unknown codex session");
+    const stop = manager.stopSubagent?.bind(manager);
+    if (!stop) throw notFound("unknown subagent");
+    await sofiaRequest(() => stop(ctx.params.sessionId, ctx.params.threadId));
+    return jsonResponse({ ok: true });
   });
 
   // Background processes the agent started through unified exec. The list is
@@ -450,6 +563,15 @@ export function registerCodexRoutes(options: RegisterCodexRoutesOptions): void {
     const root = session?.cwd?.trim() || workspace?.path?.trim() || "";
     if (!root) return jsonResponse({ ok: false, error: "workspace path is unavailable for this session" }, 400);
     return workspaceChangesHandler(ctx, root);
+  });
+
+  addRoute(routes, "GET", "/workspace/:id/codex/sessions/:sessionId/branch", "client", async (ctx) => {
+    const manager = await workspaceManager(ctx.params.id);
+    if (!isCodexSessionId(ctx.params.sessionId)) throw notFound("unknown codex session");
+    const session = manager.listSessions().find((candidate) => candidate.id === ctx.params.sessionId);
+    const workspace = options.config.workspaces.find((candidate) => candidate.id === ctx.params.id);
+    const root = session?.cwd?.trim() || workspace?.path?.trim() || "";
+    return jsonResponse({ ok: true, branch: await readCurrentBranch(root) });
   });
 
   // Workspace-scoped, so a session driven by the engine (rather than the codex

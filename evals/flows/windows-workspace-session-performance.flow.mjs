@@ -1198,7 +1198,7 @@ export default {
           },
           screenshot: {
             name: "benchmark-sessions-navigable",
-            requireText: ["Search sessions", finalSwitchTitle],
+            requireText: ["New task", finalSwitchTitle],
             rejectText: ["Something went wrong", "Use Sofia Models without API keys"],
           },
         });

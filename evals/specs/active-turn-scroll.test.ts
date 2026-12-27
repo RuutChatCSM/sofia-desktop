@@ -30,9 +30,12 @@ test("a live turn has one vertical scroll owner", () => {
   expect(source).not.toContain("pinnedAfterWheel");
   expect(source).not.toContain("node.scrollTop = node.scrollHeight");
 
-  // The scrolling region itself is the transcript, exactly once.
+  // The scrolling region itself is the transcript, exactly once. The new-session
+  // screen scrolls its starters beside it, only while there is no conversation.
   const surface = readFileSync(sessionSurfacePath, "utf8");
-  expect(surface.match(/overflow-y-auto/g) ?? []).toHaveLength(1);
+  const [conversation = "", blankScreen = ""] = surface.split('{blank ? (\n        <div className="min-h-0 flex-[5]');
+  expect(conversation.match(/overflow-y-auto/g) ?? []).toHaveLength(1);
+  expect(blankScreen.match(/overflow-y-auto/g) ?? []).toHaveLength(1);
 
   // And the inner-scroller helper cannot be reintroduced silently.
   expect(

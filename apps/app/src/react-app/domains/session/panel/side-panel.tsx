@@ -1,14 +1,17 @@
+import { TerminalPane } from "../terminal/terminal-pane";
+import { ChangeActions, undoTurn } from "@/react-app/domains/session/changes/change-actions";
 import { SessionSubagentsPanel } from "./session-subagents-panel";
 import { deriveRecordedSubagents, mergeSessionSubagents, deriveCodexSubagents } from "./session-subagents";
 import { useSessionResourcesStore } from "./session-resources-store";
 import { EMPTY_SESSION_RESOURCES } from "./session-resources";
 import { useCodexSessionStore } from "../codex-session-store";
 import { SourceImagePanel } from "./source-image-panel";
-import { ImageIcon } from "lucide-react";
+import { ImageIcon, SquareTerminal } from "lucide-react";
 import { SessionResourcesPanel } from "./session-resources-panel";
 /** @jsxImportSource react */
 import * as React from "react";
-import { FileDiff, Globe, Loader2, Plus, X, Maximize2, Minimize2, PictureInPicture2, FolderOpen } from "lucide-react";
+import { createCodexSessionClient } from "@/app/lib/codex-session";
+import { Bot, FileDiff, Globe, Loader2, Plus, X, Maximize2, Minimize2, PictureInPicture2, FolderOpen } from "lucide-react";
 import { useDragControls } from "motion/react";
 
 import type { SofiaServerClient } from "@/app/lib/sofia-server";
@@ -19,8 +22,11 @@ import { cn } from "@/lib/utils";
 
 import { ArtifactIcon } from "../artifacts/artifact-icon";
 import { useChangeSetStore } from "../changes/change-set-store";
+import { sendToTask } from "@/react-app/domains/session/surface/composer/composer-draft-request";
+import { lineNotesAsPrompt } from "@/react-app/domains/session/changes/line-notes";
+import { WORKING_TREE } from "../chat/task-branch";
 import { ReviewPane, type ReviewScope } from "../changes/review-pane";
-import type { FileChange } from "../changes/turn-change-set";
+import { changeSetTotals, isAttributed, type FileChange } from "../changes/turn-change-set";
 import { loadRepositoryChanges } from "../codex-session-store";
 import { ArtifactPanel } from "../artifacts/artifact-panel";
 import {
@@ -52,6 +58,8 @@ type SidePanelProps = {
   onToggleExpand?: () => void;
   onOpenExtensions?: () => void;
   onOpenVoice?: () => void;
+  /** Moves the terminal under the chat. */
+  onMoveTerminal?: () => void;
 };
 
 // HMR can remount this module without unmounting BrowserPanelContent, leaving
@@ -88,7 +96,32 @@ function SubagentsPanelContent({sessionId,client,workspaceId}:{sessionId:string;
     const response=await client.getCodexSubagentItems(workspaceId,sessionId,threadId);
     return response.items;
   },[client,workspaceId,sessionId]);
-  return <SessionSubagentsPanel agents={agents} loadHistory={loadHistory} workspaceId={workspaceId ?? ""} client={client}/>;
+  const stopAgent=React.useCallback(async(threadId:string)=>{
+    if(!client || !workspaceId)throw new Error("Workspace connection is unavailable.");
+    await client.stopCodexSubagent(workspaceId,sessionId,threadId);
+  },[client,workspaceId,sessionId]);
+  const messageAgent=React.useCallback(async(text:string)=>{
+    if(!client || !workspaceId)throw new Error("Workspace connection is unavailable.");
+    const engine=createCodexSessionClient({baseUrl:client.baseUrl,token:client.token ?? "",workspaceId});
+    const steered=await engine.steer(sessionId,text);
+    // Nothing running in the main task: the message starts its next turn.
+    if(steered.outcome === "no_active_turn")await engine.prompt(sessionId,text);
+    else if(steered.outcome !== "steered")throw new Error("Sofia is busy with a step that cannot take messages. Try again in a moment.");
+  },[client,workspaceId,sessionId]);
+  return <SessionSubagentsPanel key={sessionId} sessionId={sessionId} agents={agents} loadHistory={loadHistory} stopAgent={stopAgent} messageAgent={messageAgent} workspaceId={workspaceId ?? ""} client={client}/>;
+}
+
+function ChangeCounts({ changeSetId }: { changeSetId: string }) {
+  const changeSet = useChangeSetStore((state) => state.byId[changeSetId] ?? null);
+  if (!changeSet || !isAttributed(changeSet)) return null;
+  const totals = changeSetTotals(changeSet);
+  if (!totals.countsKnown) return null;
+  return (
+    <span className="flex shrink-0 gap-1 text-xs tabular-nums">
+      {totals.additions > 0 ? <span className="text-studio-success">+{totals.additions}</span> : null}
+      {totals.deletions > 0 ? <span className="text-studio-danger">−{totals.deletions}</span> : null}
+    </span>
+  );
 }
 
 function SidePanelTab({ tab, active, onSelect, onClose }: SidePanelTabProps) {
@@ -156,12 +189,17 @@ function SidePanelTab({ tab, active, onSelect, onClose }: SidePanelTabProps) {
             <ImageIcon className="size-3.5 shrink-0" />
           ) : tab.type === "artifact" ? (
             <ArtifactIcon type={tab.preview} />
+          ) : tab.type === "terminal" ? (
+            <SquareTerminal className="size-3.5 shrink-0" />
           ) : tab.type === "files" && tab.path ? (
             <FileTypeIcon path={tab.path} />
+          ) : tab.type === "subagents" ? (
+            <Bot className="size-3.5 shrink-0" />
           ) : (
             <FolderOpen />
           )}
           <span className="min-w-0 flex-1 truncate text-left">{tab.label}</span>
+          {tab.type === "changes" ? <ChangeCounts changeSetId={tab.changeSetId} /> : null}
         </PanelTab>
         <PanelTabClose
           active={active}
@@ -190,12 +228,16 @@ function ChangesPanel({
   onOpenFile: (path: string) => void;
 }) {
   const changeSet = useChangeSetStore((state) => state.byId[changeSetId] ?? null);
-  const [scope, setScope] = React.useState<ReviewScope>("last-turn");
+  // Opened from the branch there is no turn to show, only what is uncommitted.
+  const [scope, setScope] = React.useState<ReviewScope>(changeSetId === WORKING_TREE ? "unstaged" : "last-turn");
   const [repositoryFiles, setRepositoryFiles] = React.useState<FileChange[] | null>(null);
   const [loading, setLoading] = React.useState(false);
 
+  // Read once the task is loaded, and again after each turn.
+  const status = useCodexSessionStore((state) => state.sessions[sessionId]?.session.status);
   React.useEffect(() => {
     if (scope === "last-turn") return;
+    if (!status) return setLoading(true);
     let cancelled = false;
     setLoading(true);
     void loadRepositoryChanges(sessionId, scope).then((files) => {
@@ -206,7 +248,7 @@ function ChangesPanel({
     return () => {
       cancelled = true;
     };
-  }, [scope, sessionId]);
+  }, [scope, sessionId, status]);
 
   return (
     <div className="min-h-0 flex-1 overflow-hidden">
@@ -218,6 +260,11 @@ function ChangesPanel({
         loading={loading}
         initialPath={filePath}
         onOpenFile={onOpenFile}
+        onUndoFile={sessionId && scope === "last-turn" && changeSet?.source === "git" && changeSet.turnId
+          ? (path) => void undoTurn(sessionId, changeSet.turnId, { path })
+          : undefined}
+        onSendNotes={sessionId ? (notes) => sendToTask(sessionId, lineNotesAsPrompt(notes)) : undefined}
+        actions={sessionId && (changeSet || repositoryFiles?.length) ? <ChangeActions sessionId={sessionId} turnId={scope === "last-turn" ? changeSet?.turnId : undefined} /> : null}
       />
     </div>
   );
@@ -234,6 +281,7 @@ export function SidePanel({
   onToggleExpand,
   onOpenExtensions,
   onOpenVoice,
+  onMoveTerminal,
 }: SidePanelProps) {
   const { tabs } = useSessionPanelState(sessionId);
   const activeTab = useActivePanelTab(sessionId);
@@ -249,10 +297,10 @@ export function SidePanel({
     store.syncBrowserTabs(sessionId, state.tabs ?? [], created.tabId);
     store.selectTab(sessionId, created.tabId);
   };
-  const openPanelTab = (type: "start" | "files", path?: string) => {
-    const id = type === "files" ? `workspace-files:${sessionId}` : `start:${crypto.randomUUID()}`;
+  const openPanelTab = (type: "start" | "files" | "terminal", path?: string) => {
+    const id = type === "files" ? `workspace-files:${sessionId}` : type === "terminal" ? `terminal:${sessionId}` : `start:${crypto.randomUUID()}`;
     const store = usePanelTabStore.getState();
-    store.openTab(sessionId, { id, type, label: type === "files" ? path ? path.split("/").pop() ?? path : "Files" : "New tab", path });
+    store.openTab(sessionId, { id, type, label: type === "files" ? path ? path.split("/").pop() ?? path : "Files" : type === "terminal" ? "Terminal" : "New tab", path });
     store.selectTab(sessionId, id);
   };
 
@@ -436,13 +484,15 @@ export function SidePanel({
       <div
         className="flex h-full flex-col"
         onKeyDownCapture={(event) => {
+          // Escape belongs to the program in the terminal.
+          if (event.target instanceof Element && event.target.closest("[data-terminal-screen]")) return;
           if (!handlePanelEscape(event.key, onClose)) return;
           event.preventDefault();
           event.stopPropagation();
         }}
       >
         <div className="shrink-0 border-b border-border bg-dls-canvas">
-          <div className="flex h-10 items-center gap-1 px-2 [&_svg]:size-4 [&_svg]:stroke-[1.5]">
+          <div className="flex h-11 items-center gap-0.5 px-2 [&_svg]:size-3.5 [&_svg]:stroke-[1.5]">
             <div className="no-scrollbar min-w-0 flex-1 overflow-x-auto">
               <PanelTabList
                 values={tabs.map((tab) => tab.id)}
@@ -503,6 +553,7 @@ export function SidePanel({
             recentPages={tabs.filter((tab) => tab.type === "browser").map((tab) => ({ id: tab.id, label: tab.label, url: tab.url }))}
             onSelectRecent={selectTab}
             onOpenFiles={() => openPanelTab("files")}
+            onOpenTerminal={onMoveTerminal ? () => openPanelTab("terminal") : undefined}
             onOpenExtensions={onOpenExtensions}
             onOpenVoice={onOpenVoice}
           />
@@ -516,9 +567,24 @@ export function SidePanel({
           <WorkspaceFiles key={activeTab.id} client={client} workspaceId={workspaceId} workspaceRoot={workspaceRoot} remote={isRemoteWorkspace} initialPath={activeTab.path} onSelectPath={(path) => usePanelTabStore.getState().openTab(sessionId, { ...activeTab, path, label: path.split("/").pop() ?? path })} />
         ) : activeTab?.type === "browser" ? (
           <BrowserView sessionId={sessionId} tab={activeTab} onClose={onClose} />
+        ) : activeTab?.type === "terminal" && workspaceId ? (
+          <div className="min-h-0 flex-1">
+            <TerminalPane
+              key={workspaceId}
+              workspaceId={workspaceId}
+              workspaceRoot={workspaceRoot}
+              isRemoteWorkspace={isRemoteWorkspace}
+              sessionId={sessionId.startsWith("codex-") ? sessionId : null}
+              client={client}
+              placement="panel"
+              onMove={() => onMoveTerminal?.()}
+              onClose={() => closeTab(activeTab)}
+              onOpenUrl={(url) => void openBrowserPage(url)}
+            />
+          </div>
         ) : activeTab?.type === "changes" ? (
           <ChangesPanel
-            sessionId={sessionId}
+            sessionId={/^turn:(.+):[^:]+$/.exec(activeTab.changeSetId)?.[1] ?? sessionId}
             changeSetId={activeTab.changeSetId}
             filePath={activeTab.filePath}
             onOpenFile={(path) => openPanelTab("files", path)}
