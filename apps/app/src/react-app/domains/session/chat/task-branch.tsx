@@ -5,7 +5,7 @@ import { Copy, FileDiff, GitBranch } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { toast } from "@/components/ui/sonner";
 import { cn } from "@/lib/utils";
-import { usePanelTabStore } from "../panel/panel-tab-store";
+import { openChanges } from "../changes/open-changes";
 import { codexClientForSession, useCodexSessionStore } from "../codex-session-store";
 
 /** The Changes tab for what is not committed yet, rather than for one turn. */
@@ -28,7 +28,7 @@ export function TaskBranch({ sessionId, always = false }: { sessionId: string; /
   }, [sessionId, status]);
   const branch = found?.sessionId === sessionId ? found.branch : null;
   if (!branch) return null;
-  const showChanges = () => usePanelTabStore.getState().openTab(sessionId, { id: `changes:${WORKING_TREE}`, type: "changes", label: "Changes", changeSetId: WORKING_TREE });
+  const showChanges = () => openChanges(sessionId, WORKING_TREE);
   const copyName = () => void navigator.clipboard.writeText(branch).then(() => toast.success("Branch name copied"), () => toast.error("Couldn't copy the branch name"));
   return (
     <DropdownMenu>
