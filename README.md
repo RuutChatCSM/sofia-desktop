@@ -1,6 +1,6 @@
 # Sofia
 
-Sofia is a free, open-source desktop app made for sharing AI workflows. It is an open-source alternative to Claude Cowork and Codex for macOS, Windows, and Linux.
+Sofia is a free, open-source workspace for AI agents on macOS, Windows and Linux. One MCP brings your skills, plugins, MCP connections and workspace accounts to whichever agent you already use, and shares them with your team. The local runtime is a hard fork of OpenAI Codex, credited in NOTICE.
 
 Add one Sofia MCP to Codex, Claude Code, Cursor, or another compatible agent and reuse the same skills, MCPs, and connected services across your tools, teammates, and machines. Create something once, share it with coworkers or friends, or keep it for yourself.
 
@@ -12,7 +12,7 @@ The desktop app is there when you want a dedicated workspace, but it is not requ
 
 ## The desktop app
 
-A workspace for running agents on your own files, with any model from 50+ providers.
+A workspace for running agents on your own files, with any model from over a dozen built-in providers, or any OpenAI-compatible endpoint you configure.
 
 - **See what the agent is doing.** A live status line names the current step ("Running the app tests · 42s · 6 steps"), and thinking stays to one line with its newest thought; the full reasoning is one click away.
 - **Read a turn at a glance.** Steps fold into a short timeline ("Edited 4 files, ran 2 commands"), and a finished turn keeps a digest of what Sofia said along the way.
