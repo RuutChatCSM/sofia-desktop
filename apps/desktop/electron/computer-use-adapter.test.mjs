@@ -96,7 +96,13 @@ describe("Windows computer use", () => {
     assert.equal(state.calls.length, 0);
     assert.equal((await call("snapshot", {})).covered, true);
     assert.equal((await call("click", { ref: "e0", snapshot_id, strict: false })).ok, true);
-    assert.deepEqual(state.calls.map((entry) => entry.name), ["bring_to_front", "click"]);
+    assert.deepEqual(state.calls.map((entry) => [entry.name, entry.input.window_id]), [["bring_to_front", 70], ["click", undefined], ["bring_to_front", 70]]);
+  });
+
+  it("waits for an app that has not described itself yet", async () => {
+    const { call, state } = setup({ elements: [] });
+    setTimeout(() => { state.elements = [0, 1, 2].map((index) => ({ element_index: index, role: "Button", label: `B${index}` })); }, 4);
+    assert.equal((await call("snapshot", {})).totalElements, 3);
   });
 
   it("refuses a control that has gone, moved among twins, or is disabled", async () => {

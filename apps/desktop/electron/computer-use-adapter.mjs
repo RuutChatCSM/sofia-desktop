@@ -295,8 +295,8 @@ export function createComputerUse(driver, { settleMs = 150, publish = publishPee
       include_screenshot: false, tree_format: "elements", max_elements: 1000, timeout_ms: 3000, ...extra,
     });
     const elements = (reply.data.elements ?? []).filter((element) => element.element_token);
-    // Chromium apps stop describing themselves while another window hides them.
-    return { reply, elements, covered: elements.length <= 2 && /occluded/i.test(reply.text) };
+    // Chromium apps drop input, and may describe old content, while covered.
+    return { reply, elements, covered: /occluded/i.test(`${reply.text} ${reply.data.degraded_reason ?? ""}`) };
   };
 
   const saved = (id) => {
@@ -352,7 +352,14 @@ export function createComputerUse(driver, { settleMs = 150, publish = publishPee
         await sleep(200);
       }
     }
-    const { reply, elements, covered } = await read(window, { include_screenshot: true, screenshot_format: "jpeg", screenshot_quality: 80, max_image_dimension: input.image_width ?? 1024 });
+    const look = () => read(window, { include_screenshot: true, screenshot_format: "jpeg", screenshot_quality: 80, max_image_dimension: input.image_width ?? 1024 });
+    let taking = await look();
+    // Electron apps only start describing themselves once somebody asks.
+    for (let tries = 0; tries < 3 && taking.elements.length <= 2 && !taking.covered; tries += 1) {
+      await sleep(settleMs * 3);
+      taking = await look();
+    }
+    const { reply, elements, covered } = taking;
     const { data } = reply;
     const bounds = data.window_bounds ?? window.bounds;
     const taken = {
@@ -369,7 +376,7 @@ export function createComputerUse(driver, { settleMs = 150, publish = publishPee
         ...page(taken),
         ...(data.screenshot_error || !reply.image ? { screenshotError: data.screenshot_error ?? "No screenshot was available." } : { image: { width: data.screenshot_width, height: data.screenshot_height } }),
         background: strictMode,
-        ...(covered ? { covered: true, coveredHint: "This app hides its controls while another window covers it. The picture may be out of date. Ask the user to uncover it, or if it may come to the front (activate_app)." } : {}),
+        ...(covered ? { covered: true, coveredHint: "Another window covers this app. What you see may be out of date, and the app ignores input until it is uncovered. Ask the user to uncover it, or whether it may come to the front." } : {}),
         hint: "Act with refs and this snapshot_id. More controls: snapshot_elements. Look again after acting.",
       },
     };
@@ -383,8 +390,10 @@ export function createComputerUse(driver, { settleMs = 150, publish = publishPee
     const index = input.ref === undefined ? null : Number(/^\{?e?(\d+)\}?$/.exec(String(input.ref).trim())?.[1] ?? NaN);
     const hasPoint = typeof input.x === "number" && typeof input.y === "number";
     let seen = await read(window);
-    if (seen.covered && from.elements.length > seen.elements.length) {
-      if (!front) throw needsForeground("The app is covered by another window and hides its controls there.");
+    let usersWindow = null;
+    if (seen.covered) {
+      if (!front) throw needsForeground("The app is covered by another window and ignores input there.");
+      usersWindow = (await windows())[0];
       await run("bring_to_front", { pid: window.pid, window_id: window.window_number });
       await sleep(settleMs * 3);
       seen = await read(window);
@@ -408,23 +417,25 @@ export function createComputerUse(driver, { settleMs = 150, publish = publishPee
 
     await run(name, { ...place, ...options.input, delivery_mode: front ? "foreground" : "background" });
 
+    const giveBack = async () => { if (usersWindow) await run("bring_to_front", { pid: usersWindow.pid, window_id: Number(usersWindow.window_id) }).catch(() => {}); };
     // The driver may answer before the app has caught up.
     let after = before;
     let now = null;
     let changed = false;
     for (const pause of [settleMs, settleMs * 3]) {
       await sleep(pause);
-      try { after = (await read(window)).elements; } catch { return { ok: true, windowClosed: true, hint: "The window is gone. Use list_windows to see what is open." }; }
+      try { after = (await read(window)).elements; } catch { await giveBack(); return { ok: true, windowClosed: true, hint: "The window is gone. Use list_windows to see what is open." }; }
       now = element && rematch(element, before, after);
       changed = treeChanged(before, after);
       if (changed) break;
     }
+    await giveBack();
     const readable = element && now && !element.is_password && (element.value != null || now.value != null);
     const value = readable ? String(now.value ?? "") : undefined;
     if (options.expect !== undefined && readable && value === String(element.value ?? "") && value !== options.expect) {
       throw new ToolError("The app ignored that: the value did not change.", {
         value: value.slice(0, 500), requiredNextAction: "snapshot",
-        hint: "Do not report this as done. For a dropdown, expand it and click the option. Otherwise ask the user if the app may come to the front, then repeat with strict:false.",
+        hint: `Do not report this as done. For a dropdown, expand it and click the option.${front ? "" : " Otherwise ask the user if the app may come to the front, then repeat with strict:false."}`,
       });
     }
     return {

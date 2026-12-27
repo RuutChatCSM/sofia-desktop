@@ -92,6 +92,10 @@ if (form) {
 } else {
   await step("Says when only the front will do", () => on("Customer")("press_key", { combo: "return" }), (state, result) => state.enters === 0 && result.needsForeground === true);
   await step("Does it in front when allowed", () => on("Customer")("press_key", { combo: "return", strict: false }), (state) => state.enters === 1, { front: true });
+  await step("Chooses from a dropdown by opening it", async () => {
+    await on("Priority")("perform_action", { action: "expand", strict: false });
+    return on("High")("click", { strict: false });
+  }, (state) => state.priority === "High", { front: true });
   await step("Never claims an ignored dropdown worked", () => on("Priority")("set_value", { value: "High", strict: false }), (state, result) => state.priority === "High" ? result.ok : !result.ok, { front: true });
 }
 await step("Refuses a ref that is gone", async () => { const { snapshot_id } = await find("Add item"); return call("click", { ref: "{e9999}", snapshot_id }); }, (state, result) => state.clicks === 0 && result.staleSnapshot);
@@ -103,7 +107,11 @@ if (!peekOk) failures.push("Publishes Peek");
 
 await put(join(work, "guard", "cover"), "1");
 await sleep(1500);
-await step("Clicks while covered", () => on("Add item")("click"), (state, result) => result.ok ? state.clicks === 1 : state.clicks === 0 && (result.needsForeground || result.staleSnapshot));
+if (form) await step("Clicks while covered", () => on("Add item")("click"), (state) => state.clicks === 1);
+else {
+  await step("Explains that the app is covered", () => on("Add item")("click"), (state, result) => state.clicks === 0 && result.needsForeground === true);
+  await step("Comes forward when allowed, then gives the screen back", () => on("Add item")("click", { strict: false }), (state) => state.clicks === 1 && read("guard").front, { front: true });
+}
 
 for (const child of children) child.kill();
 console.log(failures.length ? `\n${failures.length} failed: ${failures.join(", ")}` : "\nAll steps passed");
