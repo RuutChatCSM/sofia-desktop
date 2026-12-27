@@ -15,6 +15,7 @@ function setup({ elements, on = () => ({}), windows = [window, other] } = {}) {
     elements: elements ?? [
       { element_index: 0, role: "Button", label: "Save", frame: { x: 200, y: 150, w: 100, h: 20 }, enabled: true },
       { element_index: 1, role: "Edit", label: "Name", value: "Ada" },
+      { element_index: 2, role: "Text", label: "Ready" },
     ],
   };
   const driver = {
