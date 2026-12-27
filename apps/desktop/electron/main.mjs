@@ -2849,7 +2849,7 @@ or use: pnpm dev:worktree`);
   app.whenReady().then(async () => {
     const systemCaCertificates = await runtimeManager.systemCaCertificates();
     session.defaultSession.setCertificateVerifyProc(createSystemCaCertificateVerifyProc(systemCaCertificates));
-    installMediaPermissionHandlers(session, () => mainWindow, () => Boolean(activeComputerPeekSource));
+    installMediaPermissionHandlers(session, () => mainWindow, () => Boolean(activeComputerPeekSource), (contents) => browserPanel.isSessionDockContents(contents));
     session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
       if (!activeComputerPeekSource || !mainWindow || request.frame !== mainWindow.webContents.mainFrame || request.audioRequested) {
         callback(null);

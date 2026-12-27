@@ -62,7 +62,7 @@ export interface CodexSessionRegistry {
     refreshSubagents?: (parentSessionId: string) => Promise<CodexSession[]>;
     getSession?: (sessionId: string) => CodexSession | null | undefined;
     createSession: (input: { title: string; prompt?: string; workspaceId: string; cwd?: string; model?: string; providerId?: string }) => Promise<CodexSession>;
-    prompt: (sessionId: string, text: string, opts?: { model?: string; providerId?: string; images?: string[] }) => Promise<CodexSession>;
+    prompt: (sessionId: string, text: string, opts?: { model?: string; providerId?: string; effort?: string; images?: string[] }) => Promise<CodexSession>;
     steer: (sessionId: string, text: string, images?: string[]) => Promise<CodexSession>;
     abort: (sessionId: string) => Promise<void>;
     delete: (sessionId: string) => Promise<void>;
@@ -95,6 +95,18 @@ function jsonResponse(body: unknown, status = 200): Response {
 function optionalStringField(body: Record<string, unknown>, name: string): string | undefined {
   const value = body[name];
   return typeof value === "string" ? value : undefined;
+}
+
+/**
+ * The composer's thinking level, forwarded as `turn/start.effort`. Effort is a
+ * short lowercase token (`low`, `high`, `xhigh`, or a model-defined level);
+ * anything else is dropped so a malformed value never fails the turn.
+ */
+export function codexReasoningEffortField(body: Record<string, unknown>): string | undefined {
+  const value = body.effort;
+  if (typeof value !== "string") return undefined;
+  const normalized = value.trim().toLowerCase();
+  return /^[a-z][a-z0-9_-]{0,31}$/.test(normalized) ? normalized : undefined;
 }
 
 /** Optional list of image data URLs to attach to a turn. */
@@ -267,6 +279,7 @@ export function registerCodexRoutes(options: RegisterCodexRoutesOptions): void {
     const session = await sofiaRequest(() => manager.prompt(ctx.params.sessionId, text, {
       model: optionalStringField(body, "model"),
       providerId: optionalStringField(body, "providerId"),
+      effort: codexReasoningEffortField(body),
       images,
     }));
     return jsonResponse({ ok: true, session });

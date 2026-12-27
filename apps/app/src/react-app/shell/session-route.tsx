@@ -1402,6 +1402,7 @@ export function SessionRoute() {
             workspaceRoot: selectedWorkspaceRoot,
             endpoint: selectedWorkspaceEndpoint,
             model: sendModel,
+            effort: sendVariant,
             prompt: codexEngine.prompt,
             steer: codexEngine.steer,
           });

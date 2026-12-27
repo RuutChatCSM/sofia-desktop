@@ -194,6 +194,14 @@ contextBridge.exposeInMainWorld("__SOFIA_ELECTRON__", {
       ipcRenderer.on("sofia:browser:session-dock:layout-state", handler);
       return () => ipcRenderer.removeListener("sofia:browser:session-dock:layout-state", handler);
     },
+    onSessionDockTarget(callback) {
+      const handler = (_event, target) => callback({
+        workspaceId: typeof target?.workspaceId === "string" ? target.workspaceId : "",
+        sessionId: typeof target?.sessionId === "string" ? target.sessionId : "",
+      });
+      ipcRenderer.on("sofia:browser:session-dock:target", handler);
+      return () => ipcRenderer.removeListener("sofia:browser:session-dock:target", handler);
+    },
     onSessionDockTheme(callback) {
       const handler = (_event, theme) => callback(theme?.dark === true);
       ipcRenderer.on("sofia:browser:session-dock:theme", handler);

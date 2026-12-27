@@ -361,7 +361,7 @@ function browserScopeKey(workspaceId: string, sessionId: string | null) {
   return session ? `session:${session}` : `workspace:${workspaceId}`;
 }
 
-const WORKSPACE_PANEL_FRAME = "rounded-[14px] border border-border bg-dls-canvas shadow-[0_8px_24px_rgba(15,23,42,0.06)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.45)] mac:bg-dls-canvas/85 mac:backdrop-blur-2xl mac:backdrop-saturate-150";
+const WORKSPACE_PANEL_FRAME = "rounded-[14px] border border-border bg-dls-canvas shadow-[0_8px_24px_rgba(15,23,42,0.06)] dark:shadow-[0_10px_30px_rgba(0,0,0,0.45)]";
 
 export function SessionPage(props: SessionPageProps) {
   const { config: shellConfig } = useShellConfig();
@@ -1421,7 +1421,7 @@ export function SessionPage(props: SessionPageProps) {
           >
             <ResizablePanel minSize={isMobile ? "0px" : "360px"} className="min-w-0">
               <main className={cn("relative flex h-full min-w-0 flex-col overflow-hidden max-lg:rounded-none max-lg:border-0 max-lg:shadow-none", WORKSPACE_PANEL_FRAME)}>
-          <header className="sofia-task-header z-10 flex h-11 shrink-0 items-center justify-between border-b border-border px-3 max-lg:h-12 lg:px-6 mac:titlebar-drag  mac:backdrop-blur-2xl mac:backdrop-saturate-150 @container/titlebar">
+          <header className="sofia-task-header z-10 flex h-11 shrink-0 items-center justify-between border-b border-border px-3 max-lg:h-12 lg:px-6 mac:titlebar-drag @container/titlebar">
             <div className="flex min-w-0 items-center gap-3">
               {shellConfig.sidebar ? <SidebarTrigger className="mac:hidden" /> : null}
               <h1 className="truncate text-sm font-semibold text-dls-text">
@@ -1556,7 +1556,7 @@ export function SessionPage(props: SessionPageProps) {
 
           <ResizablePanelGroup orientation="vertical" className="min-h-0 flex-1 overflow-hidden">
             <ResizablePanel minSize="180px" className="min-h-0">
-            <div className="relative h-full min-w-0 overflow-hidden bg-dls-canvas mac:bg-dls-canvas/85 mac:backdrop-blur-2xl mac:backdrop-saturate-150">
+            <div className="relative h-full min-w-0 overflow-hidden bg-dls-canvas">
               {props.primarySlot ? (
                 <div className="h-full overflow-y-auto" data-workspace-primary-slot>
                   {props.primarySlot}

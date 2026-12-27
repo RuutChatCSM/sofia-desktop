@@ -14,6 +14,28 @@ function str(value: unknown): string {
   return typeof value === "string" ? value : "";
 }
 
+const IMAGE_PATH = /\.(?:png|jpe?g|gif|webp)$/i;
+
+/**
+ * A presented image arrives as a bare data URL, so the viewer would call it
+ * "screenshot-1.png". The call's `paths` name the images in the order the
+ * engine attached them; label them only when the counts agree (an image that
+ * failed to load is skipped by the engine, which would shift every name).
+ */
+function nameContentImages(contentItems: unknown[], args: unknown): unknown[] {
+  const paths = isRecord(args) && Array.isArray(args.paths) ? args.paths.filter((path): path is string => typeof path === "string") : [];
+  const imageNames = paths.filter((path) => IMAGE_PATH.test(path)).map((path) => path.split(/[\\/]/).pop() ?? path);
+  const imageCount = contentItems.filter((entry) => isRecord(entry) && typeof entry.imageUrl === "string").length;
+  if (imageNames.length === 0 || imageNames.length !== imageCount) return contentItems;
+  let next = 0;
+  return contentItems.map((entry) => {
+    if (!isRecord(entry) || typeof entry.imageUrl !== "string") return entry;
+    const filename = imageNames[next];
+    next += 1;
+    return filename ? { ...entry, filename } : entry;
+  });
+}
+
 function safeJson(value: unknown): unknown {
   return value === undefined ? {} : value;
 }
@@ -135,7 +157,15 @@ export function codexItemToToolPart(item: Record<string, unknown>, sessionId: st
           ? {query:str(item.query) || (isRecord(item.arguments) && Array.isArray(item.arguments.search_query)?item.arguments.search_query.filter(isRecord).map(query=>str(query.q)).join(", "):""),arguments:safeJson(item.arguments)}
           : { ...dynamicArgs, arguments: safeJson(item.arguments) };
 
-  const output = str(item.aggregatedOutput) || (typeof item.result === "string" ? item.result : item.result != null ? JSON.stringify(item.result) : "");
+  // Engine-run dynamic tools (e.g. `present`) answer with `contentItems`
+  // (text and `{ imageUrl }` images). The server also mirrors the text into
+  // `result`, which alone would drop the images, so content with an image
+  // wins.
+  const contentItems = Array.isArray(item.contentItems) ? item.contentItems : null;
+  const contentHasImage = contentItems?.some((entry) => isRecord(entry) && typeof entry.imageUrl === "string") ?? false;
+  const output = str(item.aggregatedOutput)
+    || (contentHasImage && contentItems ? JSON.stringify(nameContentImages(contentItems, item.arguments)) : "")
+    || (typeof item.result === "string" ? item.result : item.result != null ? JSON.stringify(item.result) : contentItems ? JSON.stringify(contentItems) : "");
   const state: "output-available" | "input-streaming" | "output-error" =
     failed ? "output-error" : completed ? "output-available" : "input-streaming";
 

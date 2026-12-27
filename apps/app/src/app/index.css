@@ -699,6 +699,53 @@ select:disabled {
 }
 .sofia-orbit[data-tone="thinking"] { --orbit-color: #8b7cf6; }
 .sofia-orbit[data-tone="warning"] { --orbit-color: #d4a72c; }
+/* Dictation: a breathing record dot and a five-bar meter driven by
+   --dictation-level (0..1), written by the recorder without re-rendering. */
+.sofia-dictation-dot {
+  width: 7px; height: 7px; flex-shrink: 0; border-radius: 50%;
+  background: currentColor;
+}
+.sofia-dictation-meter {
+  --dictation-level: 0;
+  display: inline-flex; align-items: center; gap: 2px; height: 14px;
+}
+.sofia-dictation-meter > span {
+  width: 2.5px; border-radius: 999px; background: currentColor;
+  height: calc(3px + 11px * var(--bar-weight, 1) * var(--dictation-level));
+  transition: height 80ms linear;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sofia-dictation-dot { animation: sofia-dictation-pulse 1.2s ease-in-out infinite; }
+  @keyframes sofia-dictation-pulse { 50% { opacity: .35; } }
+}
+/* Thinking range in the composer: a filled track up to the chosen level. */
+.sofia-thinking-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 18px;
+  background: transparent;
+  cursor: pointer;
+}
+.sofia-thinking-range::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--sofia-blue) var(--thinking-fill, 0%), var(--dls-border) var(--thinking-fill, 0%));
+}
+.sofia-thinking-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border-radius: 50%;
+  background: var(--dls-canvas, #fff);
+  border: 2px solid var(--sofia-blue);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.18);
+  transition: transform 120ms ease;
+}
+.sofia-thinking-range:active::-webkit-slider-thumb { transform: scale(1.12); }
+.sofia-thinking-range:focus-visible { outline: none; }
+.sofia-thinking-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px rgb(49 95 211 / 0.3); }
 /* The dock's composer is the same component at a tighter density. Keep the
    hit targets honest; only the control chrome shrinks. */
 [data-composer-compact] [data-composer-action-row] button,

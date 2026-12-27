@@ -1,6 +1,6 @@
 // Minimal route-level verification for /codex/* endpoints (additive proof).
 import { describe, it, expect, beforeEach } from "bun:test";
-import { registerCodexRoutes } from "./codex-routes.js";
+import { codexReasoningEffortField, registerCodexRoutes } from "./codex-routes.js";
 import { addRoute, matchRoute, type RequestContext, type Route } from "./routes/registry.js";
 
 const routes: { method: string; regex: RegExp; keys: string[]; auth: string; handler: Function }[] = [];
@@ -106,5 +106,14 @@ describe("codex routes", () => {
     // A turn with neither text nor images is still rejected (the handler throws
     // the ApiError, so assert on the rejection rather than a response).
     await expect(invoke("/workspace/ws_1/codex/sessions/codex-t1/prompt", {})).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("forwards a sane thinking level as the turn's reasoning effort", () => {
+    expect(codexReasoningEffortField({ effort: " High " })).toBe("high");
+    expect(codexReasoningEffortField({ effort: "xhigh" })).toBe("xhigh");
+    expect(codexReasoningEffortField({ effort: "" })).toBeUndefined();
+    expect(codexReasoningEffortField({ effort: 3 })).toBeUndefined();
+    expect(codexReasoningEffortField({ effort: "high; rm -rf" })).toBeUndefined();
+    expect(codexReasoningEffortField({})).toBeUndefined();
   });
 });

@@ -1554,7 +1554,7 @@ export class CodexSessionManager {
   }
 
   /** Submit a user message to a thread and start a turn. */
-  async prompt(sessionId: string, text: string, opts?: { cwd?: string; model?: string; providerId?: string; images?: string[] }): Promise<CodexSession> {
+  async prompt(sessionId: string, text: string, opts?: { cwd?: string; model?: string; providerId?: string; effort?: string; images?: string[] }): Promise<CodexSession> {
     await this.start();
     const engine = this.activeEngine();
     let session = this.sessions.get(sessionId);
@@ -1620,6 +1620,9 @@ export class CodexSessionManager {
         threadId: session.threadId,
         input: [...(promptText ? [{ text: promptText }] : []), ...imageInputs],
         cwd: session.cwd,
+        // The composer's thinking level. turn/start applies it to this turn
+        // and keeps it for the thread's later turns.
+        ...(opts?.effort ? { effort: opts.effort } : {}),
       });
     } catch (error) {
       // A failed resume/settings/start is retryable by the user; never leave a

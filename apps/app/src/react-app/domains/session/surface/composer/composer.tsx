@@ -16,6 +16,9 @@ import {
 } from "@/react-app/domains/settings/library";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ModelSelect } from "@/components/model-select";
+import { ThinkingControl } from "@/components/thinking-control";
+import { DictationButton } from "./dictation-button";
+import type { DictationClip } from "./use-voice-dictation";
 import { LexicalPromptEditor, syncAttachmentChipStatus, type LexicalPromptEditorHandle } from "./editor";
 import { listRunningAppsForMention } from "./app-mentions";
 import type { ComposerMentionKind } from "./mention-encoding";
@@ -51,6 +54,8 @@ type ComposerProps = {
   draft: string;
   mentions: Record<string, ComposerMentionKind>;
   onDraftChange: (value: string) => void;
+  /** Turns a recorded clip into text; the mic button appears only when this is set. */
+  onTranscribeAudio?: (clip: DictationClip) => Promise<string>;
   onSend: () => void | Promise<void>;
   onSteer: () => void | Promise<void>;
   onQueue: () => void | Promise<void>;
@@ -84,7 +89,7 @@ type ComposerProps = {
   attachmentsDisabledReason: string | null;
   modelVariantLabel: string;
   modelVariant: string | null;
-  modelBehaviorOptions?: { value: string | null; label: string }[];
+  modelBehaviorOptions?: { value: string | null; label: string; description?: string }[];
   onModelVariantChange: (value: string | null) => void;
   agentLabel: string;
   selectedAgent: string | null;
@@ -1750,6 +1755,15 @@ export function ReactSessionComposer(props: ComposerProps) {
                     if (!props.steering) props.onModelVariantChange(value);
                   }}
                 />
+                <ThinkingControl
+                  value={props.modelVariant}
+                  options={props.modelBehaviorOptions}
+                  disabled={props.steering}
+                  compact={props.compact}
+                  onChange={(value) => {
+                    if (!props.steering) props.onModelVariantChange(value);
+                  }}
+                />
                 {props.approvalAccessory ? <div className="shrink-0">{props.approvalAccessory}</div> : null}
                 {props.modelUnavailable ? props.onRefreshOrganizationModels ? (
                   <button
@@ -1782,6 +1796,20 @@ export function ReactSessionComposer(props: ComposerProps) {
                   Cmd/Ctrl+Shift+Enter uses the opposite behavior).
               */}
               <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                {props.onTranscribeAudio ? (
+                  <DictationButton
+                    transcribe={props.onTranscribeAudio}
+                    compact={props.compact}
+                    disabled={props.disabled}
+                    onText={(text) => {
+                      // Dictated words join the draft like typed ones: after a
+                      // space, never glued to the previous word.
+                      const current = draftRef.current;
+                      const separator = current.length > 0 && !/\s$/.test(current) ? " " : "";
+                      props.onDraftChange(`${current}${separator}${text}`);
+                    }}
+                  />
+                ) : null}
                 {props.busy ? (
                   <>
                     <DropdownMenu>

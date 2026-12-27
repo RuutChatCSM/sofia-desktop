@@ -79,6 +79,7 @@ import {
 import { serve, type ServeResult } from "./serve-node.js";
 import { serveStaticUi } from "./static-ui.js";
 import { externalFetch, loopbackFetch } from "./server-fetch.js";
+import { readVoiceDictationInput, transcribeVoiceDictation, transcribeWithSofiaCloud, VOICE_DICTATION_SETUP_MESSAGE } from "./voice-transcribe.js";
 import { registerCoreRoutes } from "./routes/core.js";
 import { registerFileRoutes } from "./routes/files.js";
 import { registerOperationRoutes } from "./routes/operations.js";
@@ -710,6 +711,23 @@ async function createDirectOpenAiVoiceSession(apiKey: string, input: unknown) {
     transcriptionModel: SOFIA_VOICE_TRANSCRIPTION_MODEL,
     tools: SOFIA_VOICE_REALTIME_TOOLS.map((tool) => tool.name),
   };
+}
+
+/**
+ * Composer dictation follows Voice Mode's key policy: a signed-in Sofia Cloud
+ * plan first (no key of the user's own needed), then the user's own OpenAI key.
+ */
+async function transcribeComposerDictation(env: EnvService, input: unknown) {
+  // Validate once up front so a bad clip never costs a cloud round trip.
+  readVoiceDictationInput(input);
+  const managed = await resolveSofiaModelsVoiceConfig(env);
+  if (managed) {
+    const cloud = await transcribeWithSofiaCloud({ config: managed, body: input as Record<string, unknown>, fetchImpl: externalFetch });
+    if (cloud) return cloud;
+  }
+  const apiKey = await resolveOpenAiRealtimeApiKey(env);
+  if (!apiKey) throw new ApiError(400, "voice_setup_required", VOICE_DICTATION_SETUP_MESSAGE);
+  return transcribeVoiceDictation({ apiKey, clip: readVoiceDictationInput(input), fetchImpl: externalFetch });
 }
 
 const reloadBaselineRefreshers = new WeakMap<
@@ -1581,6 +1599,7 @@ function createRoutes(
     serializeWorkspace,
     resolveDevLogPath,
     createOpenAiRealtimeVoiceSession,
+    transcribeComposerDictation,
   });
 
   registerWorkspaceRoutes({

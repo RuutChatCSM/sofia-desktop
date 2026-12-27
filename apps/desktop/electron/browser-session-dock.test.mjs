@@ -8,7 +8,9 @@ import {
   SESSION_DOCK_BACK_CHANNEL,
   SESSION_DOCK_LAYOUT_CHANNEL,
   SESSION_DOCK_LAYOUT_STATE_CHANNEL,
+  SESSION_DOCK_HIDE_DEBOUNCE_MS,
   SESSION_DOCK_SIZE,
+  SESSION_DOCK_TARGET_CHANNEL,
   SESSION_DOCK_THEME_CHANNEL,
   createBrowserSessionDock,
   moveSessionDockBounds,
@@ -38,7 +40,8 @@ function fakeDock() {
       close: () => {},
     },
     setBackgroundColor: () => {},
-    setVisible: () => {},
+    visible: false,
+    setVisible(next) { this.visible = next; },
     getBounds: () => bounds,
     setBounds: (next) => { bounds = next; },
   };
@@ -59,6 +62,10 @@ function fakeDock() {
 
 describe("session dock geometry", () => {
   it("anchors panel, bar and bubble sizes in each offered corner", () => {
+    assert.deepEqual(
+      sessionDockBounds({ ...WINDOW, corner: "top-left", size: "panel" }),
+      { x: 16, y: 16, width: 440, height: 620 },
+    );
     assert.deepEqual(
       sessionDockBounds({ ...WINDOW, corner: "bottom-right", size: "panel" }),
       { x: 824, y: 164, width: 440, height: 620 },
@@ -84,7 +91,8 @@ describe("session dock geometry", () => {
   it("scales every size by window zoom and clamps to a tiny window", () => {
     assert.deepEqual(
       sessionDockBounds({ ...WINDOW, zoom: 1.25, corner: "bottom-right", size: "panel" }),
-      { x: 710, y: 5, width: 550, height: 775 },
+      // The panel caps at 78% of the browser's height instead of filling it.
+      { x: 710, y: 156, width: 550, height: 624 },
     );
     assert.deepEqual(
       sessionDockBounds({ ...WINDOW, zoom: 1.25, corner: "bottom-right", size: "bar" }),
@@ -104,14 +112,13 @@ describe("session dock geometry", () => {
     const start = sessionDockBounds({ ...WINDOW, corner: "bottom-right", size: "panel" });
     const moved = moveSessionDockBounds({ rect: start, dx: -900, dy: -600, ...WINDOW });
     assert.deepEqual(moved, { x: 0, y: 0, width: 440, height: 620 });
-    assert.equal(nearestSessionDockCorner({ rect: moved, ...WINDOW }), "top-right");
+    assert.equal(nearestSessionDockCorner({ rect: moved, ...WINDOW }), "top-left");
     assert.equal(
       nearestSessionDockCorner({ rect: { x: 40, y: 600, width: 440, height: 620 }, ...WINDOW }),
       "bottom-left",
     );
-    // A top-left release folds into the only offered top corner.
     assert.equal(
-      nearestSessionDockCorner({ rect: { x: 0, y: 0, width: 440, height: 620 }, ...WINDOW }),
+      nearestSessionDockCorner({ rect: { x: 800, y: 0, width: 440, height: 620 }, ...WINDOW }),
       "top-right",
     );
   });
@@ -163,7 +170,7 @@ describe("session dock target and preferences", () => {
 });
 
 describe("session dock lifecycle", () => {
-  it("navigates only when the session changes and resizes with setBounds", () => {
+  it("switches sessions inside the running dock and resizes with setBounds", () => {
     const { view, mainWindow, loads, sent } = fakeDock();
     const directory = mkdtempSync(path.join(os.tmpdir(), "sofia-session-dock-"));
     const preferencesPath = path.join(directory, "dock.json");
@@ -181,16 +188,29 @@ describe("session dock lifecycle", () => {
       dock.show();
       assert.equal(loads.at(-1), `${APP_URL}#/dock?size=panel`);
       assert.deepEqual(view.getBounds(), { x: 824, y: 164, width: 440, height: 620 });
+      // An empty transparent window is not mapped before its renderer is ready.
+      assert.equal(view.visible, false);
 
       dock.setTarget({ workspaceId: "ws_1", sessionId: "codex-1", dark: true });
-      assert.equal(loads.at(-1), `${APP_URL}#/dock?workspace=ws_1&session=codex-1&size=panel`);
-      const loadCount = loads.length;
-      dock.setTarget({ workspaceId: "ws_1", sessionId: "codex-1", dark: true });
-      assert.equal(loads.length, loadCount);
-      dock.setTarget({ workspaceId: "ws_1", sessionId: "codex-2", dark: true });
-      assert.equal(loads.length, loadCount + 1);
+      assert.equal(loads.length, 1);
 
       assert.equal(dock.markReady(view.webContents), true);
+      assert.equal(view.visible, true);
+      // The session chosen while the dock was loading is delivered on ready.
+      assert.deepEqual(
+        sent.findLast((entry) => entry.channel === SESSION_DOCK_TARGET_CHANNEL)?.payload,
+        { workspaceId: "ws_1", sessionId: "codex-1" },
+      );
+      const targetSends = sent.filter((entry) => entry.channel === SESSION_DOCK_TARGET_CHANNEL).length;
+      dock.setTarget({ workspaceId: "ws_1", sessionId: "codex-1", dark: true });
+      assert.equal(sent.filter((entry) => entry.channel === SESSION_DOCK_TARGET_CHANNEL).length, targetSends);
+      dock.setTarget({ workspaceId: "ws_1", sessionId: "codex-2", dark: true });
+      assert.deepEqual(
+        sent.findLast((entry) => entry.channel === SESSION_DOCK_TARGET_CHANNEL)?.payload,
+        { workspaceId: "ws_1", sessionId: "codex-2" },
+      );
+      // Switching conversations never reloads the dock app.
+      assert.equal(loads.length, 1);
       assert.ok(sent.some((entry) => entry.channel === SESSION_DOCK_LAYOUT_STATE_CHANNEL));
       assert.deepEqual(
         sent.findLast((entry) => entry.channel === SESSION_DOCK_THEME_CHANNEL)?.payload,
@@ -209,6 +229,45 @@ describe("session dock lifecycle", () => {
       assert.equal(dock.handleAction(SESSION_DOCK_BACK_CHANNEL, null, view.webContents), true);
       assert.equal(events.at(-1), "sofia:browser:session-dock-back-to-chat");
       assert.equal(dock.handleAction(SESSION_DOCK_BACK_CHANNEL, null, "other"), false);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("session dock visibility", () => {
+  it("drops a hide that a show cancels and honours an immediate hide", async () => {
+    const { view, mainWindow } = fakeDock();
+    const directory = mkdtempSync(path.join(os.tmpdir(), "sofia-session-dock-"));
+    try {
+      const dock = createBrowserSessionDock({
+        getWindow: () => mainWindow,
+        getZoomFactor: () => 1,
+        getAppUrl: () => APP_URL,
+        createView: () => view,
+        bringToTop: () => {},
+        sendToRenderer: () => {},
+        preferencesPath: path.join(directory, "dock.json"),
+      });
+      dock.show();
+      dock.markReady(view.webContents);
+      assert.equal(view.visible, true);
+
+      // A menu blinks over the page: hide, then show again within a frame.
+      dock.hide();
+      dock.show();
+      await new Promise((resolve) => setTimeout(resolve, SESSION_DOCK_HIDE_DEBOUNCE_MS + 30));
+      assert.equal(view.visible, true);
+
+      dock.hide();
+      await new Promise((resolve) => setTimeout(resolve, SESSION_DOCK_HIDE_DEBOUNCE_MS + 30));
+      assert.equal(view.visible, false);
+
+      dock.show();
+      assert.equal(view.visible, true);
+      dock.hide({ immediate: true });
+      assert.equal(view.visible, false);
+      dock.destroy();
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

@@ -427,6 +427,8 @@ export class ManagedCodexEngine {
     approvalPolicy?: string;
     sandboxPolicy?: { type: string; networkAccess?: boolean };
     approvalsReviewer?: "user" | "auto_review";
+    /** Reasoning effort override (`low`, `high`, `xhigh`, …) for this and later turns. */
+    effort?: string;
   }): Promise<string | null> {
     // The fork's UserInput is a serde-tagged enum: every entry needs a `type`.
     const input = params.input.map((entry) =>

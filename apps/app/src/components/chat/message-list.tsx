@@ -1547,7 +1547,10 @@ function MessageGroup({
     : null
   const turnDigest = !isLiveGroup ? commentaryDigest(commentaryTexts) : undefined
   const aggregatable = toolParts.filter(isAggregatableToolPart)
-  const turnImages = toolParts.flatMap((part) => toolImagesFor(part))
+  // Under the answer: only what Sofia chose to show (its `present` calls).
+  // Images it read or captured to check its own work stay on their steps,
+  // like Claude's per-run "Computer use" card, instead of posing as proof.
+  const turnImages = toolParts.filter((part) => part.type === "dynamic-tool" && part.toolName === "present").flatMap((part) => toolImagesFor(part))
   const turnSummary = !isLiveGroup && aggregatable.length ? getAggregateSummary(aggregatable, "past") : undefined
   // Shipped work header: elapsed time while working and after completion.
   const workLabel = turnWorkLabel({

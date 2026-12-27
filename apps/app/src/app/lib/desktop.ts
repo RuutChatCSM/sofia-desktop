@@ -219,6 +219,8 @@ declare global {
         openSidebarFromSessionDock?: () => void;
         onSessionDockLayout?: (callback: (layout: BrowserSessionDockLayout) => void) => () => void;
         onSessionDockTheme?: (callback: (dark: boolean) => void) => () => void;
+        /** The main window switched conversations; the dock follows without reloading. */
+        onSessionDockTarget?: (callback: (target: { workspaceId: string; sessionId: string }) => void) => () => void;
         onBrowserSessionDockBackToChat?: (callback: () => void) => () => void;
         onBrowserSessionDockOpenSidebar?: (callback: () => void) => () => void;
         setZoom?: (tabId: string, zoom: BrowserZoom) => Promise<BrowserZoom>;

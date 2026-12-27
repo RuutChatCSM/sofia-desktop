@@ -15,11 +15,12 @@ export const SESSION_DOCK_THEME_CHANNEL = "sofia:browser:session-dock:theme";
 export const SESSION_DOCK_BACK_CHANNEL = "sofia:browser:session-dock:back-to-chat";
 export const SESSION_DOCK_SIDEBAR_CHANNEL = "sofia:browser:session-dock:open-sidebar";
 export const SESSION_DOCK_DRAG_CHANNEL = "sofia:browser:session-dock:drag";
+export const SESSION_DOCK_TARGET_CHANNEL = "sofia:browser:session-dock:target";
 
 export const SESSION_DOCK_BACK_EVENT = "sofia:browser:session-dock-back-to-chat";
 export const SESSION_DOCK_SIDEBAR_EVENT = "sofia:browser:session-dock-open-sidebar";
 
-export const SESSION_DOCK_CORNERS = ["bottom-right", "bottom-left", "top-right"];
+export const SESSION_DOCK_CORNERS = ["bottom-right", "bottom-left", "top-right", "top-left"];
 export const SESSION_DOCK_SIZES = ["panel", "bar", "bubble"];
 export const SESSION_DOCK_DEFAULT_LAYOUT = { corner: "bottom-right", size: "panel" };
 /** Size in renderer CSS pixels; the window zoom scales it like every other rect. */
@@ -29,6 +30,12 @@ export const SESSION_DOCK_SIZE = {
   bubble: { width: 56, height: 56 },
 };
 export const SESSION_DOCK_MARGIN = 16;
+/** The panel never covers more than this share of the browser's height. */
+export const SESSION_DOCK_PANEL_MAX_HEIGHT_RATIO = 0.78;
+/** Below this the panel stops shrinking with the window (it clamps instead). */
+export const SESSION_DOCK_PANEL_MIN_HEIGHT = 360;
+/** A hide this soon after a show (a menu or dialog blinking over the page) is dropped. */
+export const SESSION_DOCK_HIDE_DEBOUNCE_MS = 160;
 
 /** @param {unknown} value */
 export function normalizeSessionDockCorner(value) {
@@ -75,7 +82,14 @@ export function sessionDockBounds(input) {
   const size = sessionDockSize(requestedSize);
   const margin = Math.round((Number(input?.margin) || SESSION_DOCK_MARGIN) * zoom);
   const width = Math.min(windowWidth, Math.round(size.width * zoom));
-  const height = Math.min(windowHeight, Math.round(size.height * zoom));
+  // The panel adapts to short windows: a fixed 620px card covered nearly the
+  // whole page on a laptop screen at zoom.
+  const panelCap = Math.max(
+    Math.round(SESSION_DOCK_PANEL_MIN_HEIGHT * zoom),
+    Math.round(windowHeight * SESSION_DOCK_PANEL_MAX_HEIGHT_RATIO),
+  );
+  const scaledHeight = Math.round(size.height * zoom);
+  const height = Math.min(windowHeight, size === SESSION_DOCK_SIZE.panel ? Math.min(scaledHeight, panelCap) : scaledHeight);
   const maxX = Math.max(0, windowWidth - width - margin);
   const maxY = Math.max(0, windowHeight - height - margin);
   return {
@@ -115,10 +129,8 @@ export function nearestSessionDockCorner(input) {
   const centerX = rect.x + rect.width / 2;
   const centerY = rect.y + rect.height / 2;
   const right = centerX >= windowWidth / 2;
-  // Only three corners are offered; a top-left release becomes top-right.
   const top = centerY < windowHeight / 2;
-  if (top) return "top-right";
-  return right ? "bottom-right" : "bottom-left";
+  return `${top ? "top" : "bottom"}-${right ? "right" : "left"}`;
 }
 
 /**
@@ -190,7 +202,7 @@ export function sessionDockUrl(baseUrl, target, size) {
  *   setBackgroundColor?: (color: string) => void,
  *   setVisible?: (visible: boolean) => void,
  *   getBounds: () => DockRect,
- *   setBounds: (bounds: DockRect) => void,
+ *   setBounds: (bounds: DockRect, options?: { animate?: boolean }) => void,
  * }} DockView
  * @typedef {{
  *   getContentSize?: () => [number, number],
@@ -236,8 +248,14 @@ export function createBrowserSessionDock({
   let layout = readSessionDockLayout(preferencesPath);
   let target = normalizeSessionDockTarget(null);
   let targetKey = "";
+  /** The session the dock's URL was loaded with. */
+  let loadedKey = "";
   /** @type {{ x: number, y: number, width: number, height: number } | null} */
   let dragStart = null;
+  /** The dock should be on screen; it appears once its renderer has painted. */
+  let wanted = false;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let hideTimer = null;
 
   /** The view the dock lives in: the active browser container when there is one. */
   let parent = null;
@@ -298,9 +316,11 @@ export function createBrowserSessionDock({
       ready = false;
       attached = false;
       visible = false;
+      wanted = false;
     });
     ready = false;
     targetKey = keyFor(target);
+    loadedKey = targetKey;
     void view.webContents.loadURL(routeUrl());
     return view;
   }
@@ -315,12 +335,32 @@ export function createBrowserSessionDock({
     view.webContents.send(SESSION_DOCK_THEME_CHANNEL, { dark: target.dark });
   }
 
-  function updateBounds() {
-    if (!view || !visible || view.webContents.isDestroyed()) return;
+  function updateBounds(animate = false) {
+    if (!view || view.webContents.isDestroyed()) return;
     const next = bounds();
     const current = view.getBounds();
     if (current.x === next.x && current.y === next.y && current.width === next.width && current.height === next.height) return;
-    view.setBounds(next);
+    view.setBounds(next, animate && visible ? { animate: true } : undefined);
+  }
+
+  function sendTarget() {
+    if (!view || !ready || view.webContents.isDestroyed()) return;
+    view.webContents.send(SESSION_DOCK_TARGET_CHANNEL, { workspaceId: target.workspaceId, sessionId: target.sessionId });
+  }
+
+  function cancelPendingHide() {
+    if (hideTimer === null) return;
+    clearTimeout(hideTimer);
+    hideTimer = null;
+  }
+
+  /** Map the view once it has content: an empty transparent window popping in first read as a flash. */
+  function reveal() {
+    if (!view || view.webContents.isDestroyed() || !wanted || !ready || visible) return;
+    updateBounds();
+    view.setVisible?.(true);
+    visible = true;
+    view.reposition?.();
   }
 
   function persist() {
@@ -341,10 +381,9 @@ export function createBrowserSessionDock({
       }
     }
     attached = true;
-    if (!visible) {
-      dock.setVisible?.(true);
-      visible = true;
-    }
+    cancelPendingHide();
+    wanted = true;
+    if (!visible) reveal();
     updateBounds();
     // The browser area may have moved inside the window without the dock's
     // own bounds changing.
@@ -354,14 +393,36 @@ export function createBrowserSessionDock({
     if (!dock.floating && parent === mainWindow.contentView) bringToTop(dock);
   }
 
-  function hide() {
+  function hideNow() {
+    cancelPendingHide();
+    wanted = false;
+    dragStart = null;
     if (!view || view.webContents.isDestroyed()) {
       visible = false;
       return;
     }
-    view.setVisible?.(false);
+    if (visible) view.setVisible?.(false);
     visible = false;
-    dragStart = null;
+  }
+
+  /**
+   * The page is hidden whenever a menu or dialog covers it, often only for a
+   * frame or two. Hiding the dock on each of those made it blink, so a hide
+   * waits briefly and a show in the meantime cancels it. Leaving full screen
+   * passes `immediate`.
+   * @param {{ immediate?: boolean }} [options]
+   */
+  function hide(options) {
+    if (options?.immediate) {
+      hideNow();
+      return;
+    }
+    wanted = false;
+    if (!visible || hideTimer !== null) return;
+    hideTimer = setTimeout(() => {
+      hideTimer = null;
+      if (!wanted) hideNow();
+    }, SESSION_DOCK_HIDE_DEBOUNCE_MS);
   }
 
   /** The main renderer publishes the focused session; only a change navigates. */
@@ -373,8 +434,10 @@ export function createBrowserSessionDock({
     target = normalized;
     if (sessionChanged) {
       targetKey = nextKey;
-      ready = false;
-      if (view && !view.webContents.isDestroyed()) void view.webContents.loadURL(routeUrl());
+      // The dock app is already running: switching the conversation is a
+      // route change inside it, not a reload (which blanked the dock and
+      // re-bootstrapped its workspace connection every time).
+      sendTarget();
     }
     if (darkChanged) sendTheme();
     return target;
@@ -391,7 +454,7 @@ export function createBrowserSessionDock({
     }
     layout = merged;
     persist();
-    updateBounds();
+    updateBounds(true);
     sendLayout();
     return layout;
   }
@@ -410,7 +473,7 @@ export function createBrowserSessionDock({
     dragStart = null;
     layout = normalizeSessionDockLayout({ corner, size: layout.size });
     persist();
-    updateBounds();
+    updateBounds(true);
     sendLayout();
     return layout;
   }
@@ -420,6 +483,9 @@ export function createBrowserSessionDock({
     ready = true;
     sendLayout();
     sendTheme();
+    // The route may have loaded before the main window switched sessions.
+    if (keyFor(target) !== loadedKey) sendTarget();
+    reveal();
     return true;
   }
 
@@ -449,11 +515,13 @@ export function createBrowserSessionDock({
   }
 
   function destroy() {
+    cancelPendingHide();
     const dock = view;
     view = null;
     ready = false;
     attached = false;
     visible = false;
+    wanted = false;
     dragStart = null;
     if (dock && parent) {
       try {
