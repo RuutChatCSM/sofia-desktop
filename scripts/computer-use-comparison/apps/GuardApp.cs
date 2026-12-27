@@ -15,11 +15,12 @@ class GuardApp : Form {
     try { var r = File.ReadAllText(Path.Combine(dir, "reset")); if (r != lastReset) {
       lastReset = r; armed = false; keybd_event(0x87, 0, 0, UIntPtr.Zero); keybd_event(0x87, 0, 2, UIntPtr.Zero);
       WindowState = FormWindowState.Normal; BringToFront(); SetForegroundWindow(Handle); box.Focus(); box.Text = ""; lost = moved = 0; pointer = Cursor.Position; } } catch { }
+    if (beside && File.Exists(Path.Combine(dir, "cover"))) { beside = false; Bounds = new Rectangle(100, 100, 760, 620); }
     bool front = GetForegroundWindow() == Handle;
     if (front && !armed) { armed = true; lost = 0; pointer = Cursor.Position; }
     if (armed && !front) lost++;
     if (armed && Cursor.Position != pointer) { moved++; pointer = Cursor.Position; }
     try { File.WriteAllText(Path.Combine(dir, "state.json"), "{\"nonce\":\"" + lastReset + "\",\"armed\":" + (armed ? "true" : "false") + ",\"front\":" + (front ? "true" : "false") + ",\"lost\":" + lost + ",\"moved\":" + moved + ",\"leaked\":" + box.TextLength + "}"); } catch { }
   }
-  [STAThread] static void Main(string[] a) { dir = a[0]; beside = a.Length > 1 && a[1] == "beside"; Directory.CreateDirectory(dir); Application.Run(new GuardApp()); }
+  [STAThread] static void Main(string[] a) { dir = a[0]; beside = a.Length > 1 && a[1] != "covered"; Directory.CreateDirectory(dir); Application.Run(new GuardApp()); }
 }

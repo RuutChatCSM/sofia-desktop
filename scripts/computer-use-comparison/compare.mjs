@@ -4,7 +4,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path";
 import { connect } from "./mcp.mjs";
 
-const { CUA, AD, WORK, OUT, DRIVER } = process.env;
+const { CUA, AD, WORK, OUT, DRIVER, APP, PLACEMENT } = process.env;
 const REPEATS = 3;
 mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -137,10 +137,16 @@ for (const [name, maker] of Object.entries(makers).filter(([key]) => key === DRI
   for (const mode of ["background", "foreground"]) {
     let client;
     try { client = await maker[mode](); } catch (error) { results.push({ driver: name, mode, outcome: "error", detail: error.message }); continue; }
-    for (const [app, title] of [["form", "Order Form"], ["web", "Order Web"]]) {
+    for (const [app, title] of [["form", "Order Form"], ["web", "Order Web"]].filter(([key]) => key === APP)) {
       const driver = maker.wrap(client, mode === "foreground");
       try { await driver.open(title); } catch (error) { results.push({ driver: name, app, mode, job: "open", outcome: "error", detail: error.message }); continue; }
       if (mode === "background") {
+        if (PLACEMENT === "covered-later") {
+          // The driver meets the app while it is visible; then the user's window covers it.
+          for (let look = 0; look < 3; look += 1) { try { await driver.look(); } catch {} await sleep(700); }
+          await put(join(WORK, "guard", "cover"), "1");
+          await sleep(1_500);
+        }
         for (const [job, act] of [["Read the window", driver.look], ["Take a screenshot", driver.picture]]) {
           const started = Date.now();
           try { const got = await act(); results.push({ driver: name, app, mode, job, outcome: got ? "worked" : "refused", ms: Date.now() - started, size: got?.text?.length ?? got?.length }); if (job.startsWith("Screen") && got?.length > 1000) writeFileSync(join(OUT, `${name}-${app}.png`), Buffer.from(got, "base64")); }
@@ -170,7 +176,7 @@ const cell = (driver, app, job, mode) => {
   return `${worked}/${rows.length}${others.length ? ` ${others.join(",")}` : ""}${flags.length ? ` (${flags.join(", ")})` : ""} ${Math.round(rows.reduce((sum, r) => sum + (r.ms ?? 0), 0) / rows.length)}ms`;
 };
 let table = `| App | Job | ${DRIVER} in background | ${DRIVER} in front |\n|---|---|---|---|\n`;
-for (const app of ["form", "web"]) for (const job of ["Read the window", "Take a screenshot", ...Object.keys(jobs)]) {
+for (const app of [APP]) for (const job of ["Read the window", "Take a screenshot", ...Object.keys(jobs)]) {
   table += `| ${app} | ${job} | ${["background", "foreground"].map((m) => cell(DRIVER, app, job, m)).join(" | ")} |\n`;
 }
 writeFileSync(join(OUT, "summary.md"), table);

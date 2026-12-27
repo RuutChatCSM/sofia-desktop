@@ -11,17 +11,20 @@ permissions:
 
 jobs:
   windows:
-    name: ${{ matrix.driver }} (${{ matrix.placement }})
+    name: ${{ matrix.driver }} ${{ matrix.app }} ${{ matrix.placement }}
     strategy:
       fail-fast: false
       matrix:
         driver: [cua, agent-desktop]
-        placement: [covered, beside]
+        app: [form, web]
+        placement: [covered, beside, covered-later]
     runs-on: windows-2025
     timeout-minutes: 25
     env:
       DO_NOT_TRACK: "1"
       DRIVER: ${{ matrix.driver }}
+      APP: ${{ matrix.app }}
+      PLACEMENT: ${{ matrix.placement }}
       CUA_DRIVER_RS_TELEMETRY_ENABLED: "0"
       GH_TOKEN: ${{ github.token }}
     defaults:
@@ -63,8 +66,8 @@ jobs:
           $env:WORK = "$pwd\work"; $env:OUT = "$pwd\out"
           $env:CUA = (Get-ChildItem bin -Recurse -Filter cua-driver.exe | Select-Object -First 1).FullName
           $env:AD = (Get-ChildItem bin -Recurse -Filter agent-desktop.exe | Select-Object -First 1).FullName
-          Start-Process bin\FormApp.exe -ArgumentList "`"$env:WORK\form`""
-          Start-Process bin\electron\node_modules\electron\dist\electron.exe -ArgumentList "`"$pwd\scripts\computer-use-comparison\apps\web`"", "`"$env:WORK\web`""
+          if ($env:APP -eq "form") { Start-Process bin\FormApp.exe -ArgumentList "`"$env:WORK\form`"" }
+          else { Start-Process bin\electron\node_modules\electron\dist\electron.exe -ArgumentList "`"$pwd\scripts\computer-use-comparison\apps\web`"", "`"$env:WORK\web`"" }
           Start-Sleep 5
           Start-Process bin\GuardApp.exe -ArgumentList "`"$env:WORK\guard`"", "${{ matrix.placement }}"
           Start-Sleep 2
@@ -74,6 +77,6 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: ${{ matrix.driver }}-${{ matrix.placement }}
+          name: ${{ matrix.driver }}-${{ matrix.app }}-${{ matrix.placement }}
           path: out
           retention-days: 7
