@@ -14,6 +14,10 @@ const PROVIDERS: Record<string, { name: string; billingUrl: string | null }> = {
   "api.anthropic.com": { name: "Anthropic", billingUrl: "https://console.anthropic.com/settings/billing" },
   "api.deepseek.com": { name: "DeepSeek", billingUrl: "https://platform.deepseek.com/top_up" },
   "openrouter.ai": { name: "OpenRouter", billingUrl: "https://openrouter.ai/settings/credits" },
+  "api.xiaomimimo.com": { name: "Xiaomi MiMo", billingUrl: null },
+  "api.groq.com": { name: "Groq", billingUrl: null },
+  "api.mistral.ai": { name: "Mistral", billingUrl: null },
+  "api.x.ai": { name: "xAI", billingUrl: null },
 };
 
 const NO_CREDIT = /insufficient (?:\w+ )?(?:balance|credits?|funds)|credit balance is too low|exceeded your current quota|quota exceeded\. check your plan|out of credits|billing (?:hard )?limit/i;
@@ -46,7 +50,8 @@ export function paymentIssueFrom(message: string, sofiaHost: string | null): Pay
 
   const host = hostOf(shaped?.[3] ?? null);
   const sofia = /sofia balance/i.test(text) || (host !== null && host === sofiaHost);
-  const provider = host ? PROVIDERS[host] : undefined;
+  // Anthropic refuses with a plain 400 that carries its name but no address.
+  const provider = PROVIDERS[host ?? (/anthropic api/i.test(text) ? "api.anthropic.com" : "")];
   return {
     kind: busy ? "busy" : spendLimit ? "spend-limit" : "no-credit",
     account: sofia ? "sofia" : "provider",

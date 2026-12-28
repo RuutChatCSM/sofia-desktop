@@ -119,6 +119,7 @@ import {
   useSidebarContext,
   useSidebarSessionActions,
 } from "./app-sidebar-provider";
+import { UpdateNotice } from "./update-notice";
 import { AccountStatusMenu, type AccountStatusMenuProps } from "./account-status-menu";
 import { usePlatform } from "../../../kernel/platform";
 import {
@@ -1368,6 +1369,7 @@ export function AppSidebar(props: AppSidebarProps) {
         </LazyMotion>
 
         <SidebarFooter className="border-t border-sidebar-border/60 p-1.5 pe-0">
+          <UpdateNotice />
           <AccountStatusMenu {...props.status} onOpenAccountSettings={props.onOpenAccountSettings} />
         </SidebarFooter>
 

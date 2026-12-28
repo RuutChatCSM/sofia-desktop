@@ -44,6 +44,7 @@ import {
 import { SofiaContextPublisher } from "./sofia-context-publisher";
 import { SessionRoute } from "./session-route";
 import { DockSessionRoute } from "./dock-session-route";
+import { AppUpdateProvider } from "@/react-app/domains/settings/state/app-update-provider";
 import { SettingsRoute } from "./settings-route";
 import { ShellConfigProvider } from "./shell-config";
 import { WelcomeRoute } from "./welcome-route";
@@ -397,6 +398,7 @@ export function AppRoot() {
           <BrandThemeControlActions />
           <CloudWorkspaceStatusProvider>
           <EnterpriseActivationGate>
+          <AppUpdateProvider>
           <DenSigninGate>
             <Routes>
               <Route
@@ -502,6 +504,7 @@ export function AppRoot() {
               <Route path="*" element={<Navigate to="/session" replace />} />
             </Routes>
           </DenSigninGate>
+          </AppUpdateProvider>
           <LoadingOverlay />
           </EnterpriseActivationGate>
           {SOFIA_CLOUD_AVAILABLE ? <CloudWorkspaceOverlay /> : null}

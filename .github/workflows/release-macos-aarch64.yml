@@ -342,11 +342,14 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          # Passed as variables: quotes in the text would break the script.
+          RELEASE_NAME: ${{ steps.resolve.outputs.release_name }}
+          RELEASE_BODY: ${{ steps.resolve.outputs.release_body }}
         run: |
           set -euo pipefail
 
           BODY_FILE="$RUNNER_TEMP/release_body.md"
-          printf '%s\n' "${{ steps.resolve.outputs.release_body }}" > "$BODY_FILE"
+          printf '%s\n' "$RELEASE_BODY" > "$BODY_FILE"
 
           if gh release view "${{ steps.resolve.outputs.release_tag }}" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release ${{ steps.resolve.outputs.release_tag }} already exists; skipping create."
@@ -363,7 +366,7 @@ jobs:
           # removes draft status, after every required asset has been checked.
           gh release create "${{ steps.resolve.outputs.release_tag }}" \
             --repo "$GITHUB_REPOSITORY" \
-            --title "${{ steps.resolve.outputs.release_name }}" \
+            --title "$RELEASE_NAME" \
             --notes-file "$BODY_FILE" \
             --draft $PRERELEASE_FLAG
 

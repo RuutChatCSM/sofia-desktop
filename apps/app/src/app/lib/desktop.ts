@@ -163,6 +163,8 @@ declare global {
           channel?: "stable" | "alpha";
           feedUrl?: string;
           reason?: string;
+          /** Set when this install can't replace itself and needs a fresh download. */
+          manualDownloadUrl?: string;
         }>;
         download?: () => Promise<{ ok: boolean; reason?: string }>;
         installAndRestart?: () => Promise<{ ok: boolean; reason?: string }>;
