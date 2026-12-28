@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Check, ChevronDown, LoaderCircle, Shield } from "lucide-react";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
+import { toast } from "@/components/ui/sonner";
 import type { CodexSessionClient } from "@/app/lib/codex-session";
 
 export type ApprovalMode = "ask" | "approve" | "full";
@@ -53,6 +54,9 @@ export function ApprovalModeSelector({ client }: { client: CodexSessionClient | 
       if (!isMode(result.mode)) throw new Error("Sofia returned an unknown permission mode.");
       setMode(result.mode);
       setOpen(false);
+      if (result.tasksRunning) {
+        toast("Permissions changed", { description: "Tasks already running switch over at your next message." });
+      }
     } catch (error) {
       setError(error instanceof Error ? error.message : "Could not change permissions. Try again.");
     } finally { setBusy(false); }
@@ -73,7 +77,7 @@ export function ApprovalModeSelector({ client }: { client: CodexSessionClient | 
     </PopoverTrigger>
     <PopoverContent side="top" align="end" className="w-80 max-w-[calc(100vw-2rem)] gap-2 rounded-2xl p-2">
       <PopoverTitle className="px-2 pt-2 text-sm">Task permissions</PopoverTitle>
-      <p className="px-2 text-xs text-dls-secondary">Applies to new turns. Stop running tasks before changing access.</p>
+      <p className="px-2 text-xs text-dls-secondary">Applies from your next message, in every task.</p>
       <div role="group" aria-label="Permission modes">
         {MODES.map((entry) => <button key={entry.mode} type="button" disabled={busy} aria-pressed={mode === entry.mode} onClick={() => void select(entry.mode)} className="flex min-h-14 w-full items-start gap-3 rounded-xl p-3 text-left hover:bg-muted focus-visible:ring-2 focus-visible:ring-dls-accent disabled:opacity-50">
           <span className="flex-1"><span className="block text-sm font-medium">{entry.title}</span><span className="mt-1 block text-xs text-dls-secondary">{entry.description}</span></span>

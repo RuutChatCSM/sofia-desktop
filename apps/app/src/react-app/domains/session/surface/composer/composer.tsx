@@ -141,6 +141,8 @@ type ComposerProps = {
   /** Rendered in the action row (next to the model select/send) — e.g. the
    * codex approval-mode control. */
   approvalAccessory?: ReactNode;
+  /** What Sofia left running in this task. */
+  runningAccessory?: ReactNode;
 };
 
 const FLUSH_PROMPT_EVENT = "sofia:flushPromptDraft";
@@ -1698,6 +1700,7 @@ export function ReactSessionComposer(props: ComposerProps) {
 
                 {props.compact ? null : <TaskModeSelector sessionId={props.sessionId} disabled={props.steering} />}
                 {props.approvalAccessory ? <div className="shrink-0">{props.approvalAccessory}</div> : null}
+                {props.runningAccessory}
                 <div className="ml-auto flex min-w-0 items-center">
                   <ModelSelect
                     open={props.modelPickerOpen}

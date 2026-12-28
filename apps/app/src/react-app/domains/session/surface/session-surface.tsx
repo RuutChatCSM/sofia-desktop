@@ -104,9 +104,7 @@ import { QuestionPanel } from "@/react-app/domains/session/modals/question-modal
 import { QueuedMessagesPanel } from "@/react-app/domains/session/modals/queued-messages-panel";
 import { deriveOpenTargets, targetFromFile, selectAutoOpenTarget, type OpenTarget } from "@/react-app/domains/session/artifacts/open-target";
 import { usePanelTabStore } from "@/react-app/domains/session/panel/panel-tab-store";
-import { ActivityStatus } from "@/react-app/domains/session/surface/activity-status";
-import { shouldSurfaceActivity } from "@/react-app/domains/session/activity";
-import { useSessionActivities } from "@/react-app/domains/session/use-session-activities";
+import { RunningPill } from "@/react-app/domains/session/surface/activity-status";
 import {
   markSessionSnapshotFetchStart,
   seedSessionState,
@@ -991,8 +989,6 @@ export function SessionSurface(props: SessionSurfaceProps) {
   // Work that outlived its turn raises the composer strip; the same predicate
   // decides whether the composer has a top accessory at all, so the two can
   // never disagree about whether the strip is mounted.
-  const sessionActivities = useSessionActivities(props.sessionId);
-  const showsActivityStrip = shouldSurfaceActivity(sessionActivities, chatStreaming);
 
   useEffect(() => {
     if (!chatStreaming) setSteering(false);
@@ -2688,8 +2684,16 @@ export function SessionSurface(props: SessionSurfaceProps) {
         isRemoteWorkspace={props.isRemoteWorkspace}
           isSandboxWorkspace={props.isSandboxWorkspace}
           onUploadInboxFiles={props.onUploadInboxFiles ?? handleUploadInboxFiles}
-          compactTopSpacing={Boolean(props.activeQuestion || showsPlanInComposer || props.activePermission || queuedItems.length > 0 || showsActivityStrip)}
+          compactTopSpacing={Boolean(props.activeQuestion || showsPlanInComposer || props.activePermission || queuedItems.length > 0)}
           approvalAccessory={props.approvalAccessory}
+          runningAccessory={
+            <RunningPill
+              sessionId={props.sessionId}
+              turnActive={chatStreaming}
+              compact={dockVariant}
+              onOpenUrl={(url) => props.onOpenTarget?.({ id: `url:${url}`, kind: "url", value: url, name: url, preview: "browser", confidence: 100, reason: "background process" })}
+            />
+          }
           aboveComposer={
             queuedItems.length > 0 || queueStorageError ? (
               <QueuedMessagesPanel
@@ -2708,9 +2712,8 @@ export function SessionSurface(props: SessionSurfaceProps) {
             <>
               <div ref={approvalSlotRef} />
               <GoalStrip sessionId={props.sessionId} />
-              {showsActivityStrip || props.activeQuestion || showsPlanInComposer || props.activePermission ? (
+              {props.activeQuestion || showsPlanInComposer || props.activePermission ? (
               <div>
-                {showsActivityStrip ? <ActivityStatus sessionId={props.sessionId} turnActive={chatStreaming} /> : null}
                 {props.activeQuestion ? (
                   <QuestionPanel
                     questions={props.activeQuestion.questions}

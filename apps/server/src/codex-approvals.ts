@@ -5,11 +5,13 @@
 // decision via CodexSessionManager.respondApproval.
 import type { ApprovalService } from "./approvals.js";
 import type { CodexSessionManager } from "./codex-sessions.js";
+import { TOOL_APPROVAL_METHOD, toolApprovalFrom } from "./tool-approval.js";
 
 const APPROVAL_METHODS = new Set([
   "item/commandExecution/requestApproval",
   "item/fileChange/requestApproval",
   "item/permissions/requestApproval",
+  TOOL_APPROVAL_METHOD,
 ]);
 
 function approvalSummary(params: unknown): { summary: string; action: string } {
@@ -26,6 +28,8 @@ export function bridgeCodexApprovals(
   approvals: ApprovalService,
   workspaceId: string,
 ): () => void {
+  // The engine keeps no "Always" for tools while it asks about each one.
+  const alwaysAllowed = new Map<string, Set<string>>();
   return manager.on((event) => {
     if (event.type === "turn.completed") approvals.withdraw(event.sessionId);
     if (event.type !== "approval.requested") return;
@@ -33,7 +37,14 @@ export function bridgeCodexApprovals(
     if (!method || !APPROVAL_METHODS.has(method)) return;
     const requestId = (event as { requestId?: string | number }).requestId;
     if (requestId === undefined) return;
-    const { summary, action } = approvalSummary(event.params);
+    const tool = method === TOOL_APPROVAL_METHOD ? toolApprovalFrom(event.params) : null;
+    if (tool && event.sessionId && alwaysAllowed.get(event.sessionId)?.has(tool.key)) {
+      manager.respondApproval(requestId, "Accept", method);
+      return;
+    }
+    const { summary, action } = tool
+      ? { summary: [tool.summary, ...tool.detail].join("\n"), action: "codex.tool_call" }
+      : approvalSummary(event.params);
     const params = event.params as { permissions?: Record<string, unknown>; command?: string | null; reason?: string | null } | null;
     const permissions = params?.permissions;
     const command = params?.command?.trim();
@@ -55,6 +66,10 @@ export function bridgeCodexApprovals(
         actor: { type: "host" },
       })
       .then((result) => {
+        if (tool && result.remember && event.sessionId) {
+          const keys = alwaysAllowed.get(event.sessionId) ?? new Set<string>();
+          alwaysAllowed.set(event.sessionId, keys.add(tool.key));
+        }
         manager.respondApproval(requestId, result.allowed ? result.remember ? "AcceptForSession" : "Accept" : "Decline", method, permissions);
       })
       .catch(() => {

@@ -1,4 +1,5 @@
 import { TerminalPane } from "../terminal/terminal-pane";
+import { ProcessPanel } from "./process-panel";
 import { ChangeActions, undoTurn } from "@/react-app/domains/session/changes/change-actions";
 import { SessionSubagentsPanel } from "./session-subagents-panel";
 import { deriveRecordedSubagents, mergeSessionSubagents, deriveCodexSubagents } from "./session-subagents";
@@ -189,7 +190,7 @@ function SidePanelTab({ tab, active, onSelect, onClose }: SidePanelTabProps) {
             <ImageIcon className="size-3.5 shrink-0" />
           ) : tab.type === "artifact" ? (
             <ArtifactIcon type={tab.preview} />
-          ) : tab.type === "terminal" ? (
+          ) : tab.type === "terminal" || tab.type === "process" ? (
             <SquareTerminal className="size-3.5 shrink-0" />
           ) : tab.type === "files" && tab.path ? (
             <FileTypeIcon path={tab.path} />
@@ -563,6 +564,7 @@ export function SidePanel({
         {activeTab?.type === "outputs" ? <div className="min-h-0 flex-1 overflow-y-auto"><SessionResourcesPanel key={sessionId} sessionId={sessionId} fullOutputs onOpenFile={(path)=>openPanelTab("files",path)} onOpenUrl={(url)=>void openBrowserPage(url)} /></div> : null}
         {activeTab?.type === "sources" ? <div className="min-h-0 flex-1 overflow-y-auto"><SessionResourcesPanel key={sessionId} sessionId={sessionId} fullSources onOpenFile={(path)=>openPanelTab("files",path)} onOpenUrl={(url)=>void openBrowserPage(url)} /></div> : null}
         {activeTab?.type === "subagents" ? <SubagentsPanelContent sessionId={sessionId} client={client} workspaceId={workspaceId}/> : null}
+        {activeTab?.type === "process" && activeTab.path ? <ProcessPanel key={activeTab.id} sessionId={sessionId} itemId={activeTab.path} onOpenUrl={(url) => void openBrowserPage(url)} /> : null}
         {activeTab?.type === "source-image" ? <SourceImagePanel key={activeTab.id} src={activeTab.src} label={activeTab.label}/> : null}
         {activeTab?.type === "files" ? (
           <WorkspaceFiles key={activeTab.id} client={client} workspaceId={workspaceId} workspaceRoot={workspaceRoot} remote={isRemoteWorkspace} initialPath={activeTab.path} onSelectPath={(path) => usePanelTabStore.getState().openTab(sessionId, { ...activeTab, path, label: path.split("/").pop() ?? path })} />
