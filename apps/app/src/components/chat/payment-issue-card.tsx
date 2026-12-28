@@ -17,6 +17,7 @@ export function PaymentIssueCard({ issue, active }: { issue: PaymentIssue; activ
   const billingUrl = issue.kind === "busy" ? null : sofia ? (credit.canManage === false ? null : getDenBillingUrl(null, sofiaBillingPage(issue))) : issue.billingUrl;
 
   return (
+    <div className="mx-auto w-full max-w-[720px] px-2 md:px-6">
     <div data-testid="payment-issue" data-kind={issue.kind} className="my-2 rounded-xl border border-border bg-card p-3.5 text-[13px]">
       <div className="flex items-start gap-2.5">
         <Wallet aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-studio-attention" />
@@ -37,6 +38,7 @@ export function PaymentIssueCard({ issue, active }: { issue: PaymentIssue; activ
           ) : null}
         </div>
       </div>
+    </div>
     </div>
   );
 }
