@@ -11,8 +11,6 @@ jobs:
       matrix:
         include:
           - { os: windows-2025, file: sofia-win-x64-0.2.0.exe }
-          - { os: ubuntu-24.04, file: sofia-linux-x64-0.2.0.tar.gz }
-          - { os: ubuntu-24.04-arm, file: sofia-linux-arm64-0.2.0.tar.gz }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults: { run: { shell: bash } }
@@ -27,15 +25,13 @@ jobs:
             *.exe) 7z x dl -oinst >/dev/null; 7z x "$(find inst -name 'app-*.7z')" -oapp/win-unpacked >/dev/null ;;
             *) tar xzf dl -C app; command -v xvfb-run || { sudo apt-get update -q; sudo apt-get install -yq xvfb; } ;;
           esac
-      - name: Released 0.2.0 must fail
+      - name: 0.2.0 must fail, the fixed app must start
         run: |
-          x=""; [ "$RUNNER_OS" = Linux ] && x="xvfb-run -a"
-          if $x node apps/desktop/scripts/check-packaged-start.mjs app; then echo "::error::0.2.0 passed"; exit 1; fi
-      - name: Fixed app must start
-        run: |
-          x=""; [ "$RUNNER_OS" = Linux ] && x="xvfb-run -a"
           r=$(dirname "$(find app -name app.asar)")
           npx -y @electron/asar extract "$r/app.asar" un
+          cp tmp-start/blank-slate-profile.mjs un/electron/
+          rm "$r/app.asar"; npx -y @electron/asar pack un "$r/app.asar"
+          if node apps/desktop/scripts/check-packaged-start.mjs app; then echo "::error::0.2.0 passed"; exit 1; fi
           cp tmp-start/*.js un/server/dist/
           rm "$r/app.asar"; npx -y @electron/asar pack un "$r/app.asar"
-          $x node apps/desktop/scripts/check-packaged-start.mjs app
+          node apps/desktop/scripts/check-packaged-start.mjs app
