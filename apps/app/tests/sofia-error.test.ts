@@ -29,3 +29,9 @@ describe("describeSofiaError", () => {
     expect(described.raw).toBe("network error: error sending request");
   });
 });
+
+test("a missing history file is explained without engine wording", () => {
+  const described = describeSofiaError("Sofia RPC error (thread/fork): no rollout found for thread id 01a1795f");
+  expect(described.title).toBe("Sofia can't find this chat's history");
+  expect(described.body).not.toMatch(/rollout|thread/);
+});

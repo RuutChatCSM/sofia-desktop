@@ -46,9 +46,16 @@ export async function resolveImageBlobReferences(items: unknown[], sofiaHome: st
       return hash ? await resolve(node, hash) : node;
     }
     if (Array.isArray(node)) {
-      for (let index = 0; index < node.length; index += 1) node[index] = await walk(node[index]);
+      for (let index = 0; index < node.length; index += 1) {
+        const value = await walk(node[index]);
+        // Parsed command steps are shared and frozen: write only what changed.
+        if (value !== node[index]) node[index] = value;
+      }
     } else if (isRecord(node)) {
-      for (const key of Object.keys(node)) node[key] = await walk(node[key]);
+      for (const key of Object.keys(node)) {
+        const value = await walk(node[key]);
+        if (value !== node[key]) node[key] = value;
+      }
     }
     return node;
   };

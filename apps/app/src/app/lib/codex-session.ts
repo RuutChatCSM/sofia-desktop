@@ -227,7 +227,10 @@ async function requestJson<T>(
   const json = text ? JSON.parse(text) : null;
   if (!response.ok) {
     const code = typeof json?.code === "string" ? json.code : "request_failed";
-    const message = typeof json?.message === "string" ? json.message : response.statusText;
+    // The server's own message only says that the engine refused; the reason is
+    // what the person can act on.
+    const cause = code === "sofia_request_failed" && typeof json?.details?.cause === "string" ? json.details.cause.trim() : "";
+    const message = cause || (typeof json?.message === "string" ? json.message : response.statusText);
     throw new SofiaServerError(response.status, code, message, json?.details);
   }
   return json as T;

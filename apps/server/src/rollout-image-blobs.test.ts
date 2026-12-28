@@ -26,3 +26,10 @@ test("a rollout's Sofia home is the parent of its sessions directory", () => {
   expect(sofiaHomeForRollout("/u/.sofia/archived_sessions/rollout-x.jsonl")).toBe("/u/.sofia");
   expect(sofiaHomeForRollout("/tmp/rollout-x.jsonl")).toBeNull();
 });
+
+test("items holding read-only command steps are left as they are", async () => {
+  const items = [{ item: { type: "commandExecution", commandActions: Object.freeze([Object.freeze({ type: "read", name: "a.ts" })]) } }];
+  const before = structuredClone(items);
+  await resolveImageBlobReferences(items, "/nowhere");
+  expect(items).toEqual(before);
+});

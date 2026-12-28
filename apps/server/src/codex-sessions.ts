@@ -4,6 +4,7 @@ import { historyReadScheduler } from "./history-read-scheduler.js";
 import { readRolloutLines, RolloutRecordTooLargeError } from "./rollout-lines.js";
 import { isPlaceholderTaskTitle, parseCodexSessionTitles, selectCodexThreadName, threadDisplayTitle, threadTitleFromEngineText } from "./codex-session-titles.js";
 import { createRolloutParser, TRANSCRIPT_RETAINED_CHARS, reconcileRolloutItems } from "./codex-rollout-items.js";
+import { adoptPaginatedRollout, existingRollout, isCompressedRollout, rolloutThreadId } from "./rollout-files.js";
 import { taskPullRequests } from "./task-pull-requests.js";
 import { resolveImageBlobReferences, sofiaHomeForRollout } from "./rollout-image-blobs.js";
 import { parseDurableTurnOutcomes, type DurableTurnOutcome } from "./codex-turn-outcomes.js";
@@ -37,7 +38,7 @@ function rememberBounded<V>(cache: Map<string, V>, key: string, value: V, max = 
   while (cache.size > max) cache.delete(cache.keys().next().value!);
 }
 import { homedir } from "node:os";
-import { join, resolve, relative, isAbsolute } from "node:path";
+import { basename, join, resolve, relative, isAbsolute } from "node:path";
 
 import { importNodeSqlite } from "./runtime-db.js";
 import { ManagedCodexEngine } from "./managed-codex.js";
@@ -610,8 +611,12 @@ export class CodexSessionManager {
     const root = join(this.handle.codexHome, "sessions");
     try {
       for (const entry of readdirSync(root, { recursive: true, encoding: "utf8" })) {
-        const match = /rollout-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-(.+)\.jsonl$/.exec(entry);
-        if (match) this.rolloutPathIndex.set(match[1], join(root, entry));
+        const id = rolloutThreadId(entry);
+        if (!id) continue;
+        const path = join(root, entry);
+        const known = this.rolloutPathIndex.get(id);
+        // A rewound task has several files; the newest is the one in use.
+        if (!known || basename(known) < basename(path)) this.rolloutPathIndex.set(id, path);
       }
     } catch {
       return null;
@@ -671,6 +676,20 @@ export class CodexSessionManager {
     if (session.rolloutPath && this.handle.codexHome) {
       const sourceRelative = relative(resolve(this.handle.codexHome), resolve(session.rolloutPath));
       if (sourceRelative === ".." || sourceRelative.startsWith("../") || isAbsolute(sourceRelative)) {
+        const adopted = await adoptPaginatedRollout(session.rolloutPath, this.handle.codexHome);
+        if (adopted) {
+          session.rolloutPath = adopted;
+          this.rolloutPathIndex.set(session.threadId, adopted);
+          await engine.resumeThread(session.threadId, overrides);
+          this.loadedThreads.add(session.threadId);
+          // Codex keeps names outside the chat file, so carry this one over.
+          if (!isPendingTaskTitle(session.title)) {
+            await engine.renameThread(session.threadId, session.title)
+              .then(() => { this.namedThreads.add(session.threadId); })
+              .catch((error: unknown) => console.warn("[sessions] could not keep an imported chat's name", error));
+          }
+          return;
+        }
         const localId = await engine.forkThread({ threadId: session.threadId, path: session.rolloutPath, ...overrides, cwd: session.cwd ?? this.handle.cwd });
         if (!localId) throw new Error("Could not import this session into Sofia: the engine returned no thread ID.");
         const originalId = session.id.slice("codex-".length);
@@ -699,7 +718,7 @@ export class CodexSessionManager {
       // Imported sessions belong to another engine home. Resume their durable
       // rollout explicitly instead of sending a turn to an unloaded thread.
       const path = session.rolloutPath ?? this.findRolloutPath(session.threadId);
-      if (path && existsSync(path)) {
+      if (existingRollout(path) && path) {
         await engine.resumeThread(session.threadId, { ...overrides, path });
       } else {
         await this.replaceMissingThread(session, engine, selection);
@@ -994,8 +1013,8 @@ export class CodexSessionManager {
    * rollout is the durable record a reopened task restores from.
    */
   private async readLatestPlanFromRollout(session: CodexSession): Promise<CodexPlanItem[] | null> {
-    const path = session.rolloutPath ?? this.findRolloutPath(session.threadId);
-    if (!path || !existsSync(path)) return null;
+    const path = existingRollout(session.rolloutPath ?? this.findRolloutPath(session.threadId));
+    if (!path) return null;
     session.rolloutPath = path;
     const fingerprint = rolloutFingerprint(path);
     const cached = this.rolloutPlanCache.get(path);
@@ -1086,7 +1105,8 @@ export class CodexSessionManager {
       .filter(session => session.parentSessionId === parentSessionId)
       .map(session => {
         let recorded: RecordedAgentState = {agentStatus: "unknown"};
-        const path = session.rolloutPath ?? this.findRolloutPath(session.threadId);
+        const recordedPath = existingRollout(session.rolloutPath ?? this.findRolloutPath(session.threadId));
+        const path = recordedPath && !isCompressedRollout(recordedPath) ? recordedPath : null;
         let fd: number | undefined;
         try {
           if (path) {
@@ -1333,8 +1353,9 @@ export class CodexSessionManager {
   async getTurnOutcomes(sessionId: string): Promise<DurableTurnOutcome[]> {
     const session = this.sessions.get(sessionId);
     if (!session) return [];
-    const path = session.rolloutPath ?? this.findRolloutPath(session.threadId);
-    if (!path || !existsSync(path)) return [];
+    const path = existingRollout(session.rolloutPath ?? this.findRolloutPath(session.threadId));
+    // Reads the end of the file, which a compressed one cannot offer.
+    if (!path || isCompressedRollout(path)) return [];
     const fingerprint = rolloutFingerprint(path);
     const cached = this.rolloutOutcomeCache.get(path);
     if (cached && cached.fingerprint === fingerprint) return cached.outcomes;
@@ -1362,8 +1383,8 @@ export class CodexSessionManager {
   private rolloutOutcomeCache = new Map<string, { fingerprint: string; outcomes: DurableTurnOutcome[] }>();
 
   private async readRolloutItems(session: CodexSession, limit = 200): Promise<Array<{ turnId: string; item: Record<string, unknown> }>> {
-    const path = session.rolloutPath ?? this.findRolloutPath(session.threadId);
-    if (!path || !existsSync(path)) return [];
+    const path = existingRollout(session.rolloutPath ?? this.findRolloutPath(session.threadId));
+    if (!path) return [];
     session.rolloutPath = path;
     const fingerprint = rolloutFingerprint(path);
     const cached = this.rolloutItemsCache.get(path);
@@ -1379,6 +1400,7 @@ export class CodexSessionManager {
       return items;
     } catch (error) {
       if (error instanceof RolloutRecordTooLargeError) throw error;
+      console.warn("[sessions] could not read saved history", path, error);
       return [];
     }
   }
@@ -1633,7 +1655,8 @@ export class CodexSessionManager {
           status: "idle",
           rolloutPath: this.threadAliases[threadId]
             ? this.findRolloutPath(this.threadAliases[threadId])
-            : typeof row.rollout_path === "string" ? row.rollout_path : null,
+            // Once continued in Sofia, the copy here is the one that grows.
+            : this.findRolloutPath(threadId) ?? (typeof row.rollout_path === "string" ? row.rollout_path : null),
         };
         this.sessions.set(session.id, session);
       }
