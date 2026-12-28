@@ -156,6 +156,7 @@ import {
 } from "@/react-app/domains/connections/cloud-inventory-cache";
 import { connectPluginsForComposer, EMPTY_CONNECT_CAPABILITY_INVENTORY } from "@/react-app/domains/session/surface/connect-capability-inventory";
 import { consumeComposerAutoSend } from "./composer-auto-send";
+import { LowCreditNotice } from "./low-credit-notice";
 
 const EMPTY_TRANSCRIPT: UIMessage[] = [];
 const IDLE_STATUS: SessionStatus = { type: "idle" };
@@ -1431,6 +1432,11 @@ export function SessionSurface(props: SessionSurfaceProps) {
     }
   }, [attachments, buildDraft, clearComposer, draft, props.sessionId, sendDraft]);
 
+  /** Carry on after a refused payment, without touching what is being typed. */
+  const handleResumeTask = useCallback(() => {
+    void sendDraft(buildDraft("Continue from where you stopped.", [])).catch(() => undefined);
+  }, [buildDraft, sendDraft]);
+
   // One-step run from the empty-state hero: the route seeds this session's
   // draft and marks it for auto-send. Fire the same send path as the send
   // button once the composer is usable; if these conditions never hold
@@ -2552,6 +2558,8 @@ export function SessionSurface(props: SessionSurfaceProps) {
                       onMcpReconnect={handleMcpReconnect}
                       onMcpReopenAuthorization={handleMcpReopenAuthorization}
                       onMcpRetry={handleMcpRetry}
+                      onOpenModelPicker={handleOpenModelPicker}
+                      onResumeTask={handleResumeTask}
                     >
                       <MessageList
                         messages={renderedMessages}
@@ -2592,6 +2600,7 @@ export function SessionSurface(props: SessionSurfaceProps) {
             <span className="text-amber-11/70">Add a provider to run tasks.</span>
           </button>
         ) : null}
+        <LowCreditNotice providerId={sessionModel.selectedModel.providerID} />
         <DevProfiler id="SessionComposer">
         {props.cloudMcpSubmissionState.status === "failed" ? (
           <div

@@ -10,6 +10,8 @@ import type { UIMessage } from "ai";
 
 import type { BackgroundProcess, CodexEvent, CodexPlanItem, CodexSession, CodexSessionClient, CodexSessionStatus, CodexStreamResume, TaskGoal, ContextUse } from "@/app/lib/codex-session";
 import type { WorkspaceEngineSessionErrorPresentation } from "./sync/session-error";
+import { paymentIssueBody, paymentIssueFrom, paymentIssueTitle } from "./sync/payment-issue";
+import { getDenBillingUrl } from "@/app/lib/den";
 import {
   baselineFromChanges,
   changeSetFromRepository,
@@ -504,9 +506,13 @@ export const useCodexSessionStore = create<CodexSessionStore>((set, get) => ({
           if (item.status === "pending") return { ...item, status: "error" as const, ...boundary };
           return boundary ? { ...item, ...boundary } : item;
         });
-      const described = describeSofiaError(message);
+      const payment = paymentIssueFrom(message, new URL(getDenBillingUrl()).hostname);
+      const described = payment
+        ? { title: paymentIssueTitle(payment), body: paymentIssueBody(payment, null), raw: message }
+        : describeSofiaError(message);
       const errorPresentation: WorkspaceEngineSessionErrorPresentation = {
-        kind: "generic",
+        ...(payment ? { payment } : {}),
+        kind: payment ? "payment" : "generic",
         title: described.title,
         description: described.body,
         technicalDetails: described.raw,
