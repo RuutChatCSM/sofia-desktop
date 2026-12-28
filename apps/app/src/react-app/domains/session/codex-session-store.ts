@@ -115,6 +115,16 @@ export function describeSofiaError(message: string): SofiaErrorDetails {
     };
   }
 
+  if (/no rollout found|missing source rollout|thread not found/i.test(detail)) {
+    return {
+      title: "Sofia can't find this chat's history",
+      body: "The file it was saved in has been moved or deleted, so it can't be continued. Start a new task and describe what you need.",
+      provider: null,
+      variable: null,
+      raw,
+    };
+  }
+
   return { title: "Sofia hit an error", body: detail, provider: null, variable: null, raw };
 }
 
