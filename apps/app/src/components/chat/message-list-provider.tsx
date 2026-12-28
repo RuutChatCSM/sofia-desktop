@@ -31,6 +31,8 @@ interface MessageListContextValue {
   ) => Promise<ChatToolReconnectResult>
   onMcpReopenAuthorization: (action: ChatToolReconnectAction, authorizeUrl: string) => Promise<void>
   onMcpRetry: (action: ChatToolReconnectAction) => void | Promise<void>
+  onOpenModelPicker?: () => void
+  onResumeTask?: () => void
 }
 
 const MessageListContext = React.createContext<MessageListContextValue | null>(null)
@@ -54,6 +56,8 @@ interface MessageListProviderProps {
   ) => Promise<ChatToolReconnectResult>
   onMcpReopenAuthorization: (action: ChatToolReconnectAction, authorizeUrl: string) => Promise<void>
   onMcpRetry: (action: ChatToolReconnectAction) => void | Promise<void>
+  onOpenModelPicker?: () => void
+  onResumeTask?: () => void
   displaySuggestions: boolean
   providerConnectedCount: number
   dispatchAction: (action: DispatchAction) => void
@@ -86,6 +90,8 @@ export function MessageListProvider({
   onMcpReconnect,
   onMcpReopenAuthorization,
   onMcpRetry,
+  onOpenModelPicker,
+  onResumeTask,
 }: MessageListProviderProps) {
   const value = React.useMemo(
     () => ({
@@ -107,6 +113,8 @@ export function MessageListProvider({
       onMcpReconnect,
       onMcpReopenAuthorization,
       onMcpRetry,
+      onOpenModelPicker,
+      onResumeTask,
     }),
     [
       workspaceId,
@@ -127,6 +135,8 @@ export function MessageListProvider({
       onMcpReconnect,
       onMcpReopenAuthorization,
       onMcpRetry,
+      onOpenModelPicker,
+      onResumeTask,
     ],
   )
 

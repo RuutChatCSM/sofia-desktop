@@ -548,6 +548,39 @@
       "requirement": "opt-in",
       "blockedEffect": "That app cannot be connected to Sofia.",
       "override": null
+    },
+    {
+      "host": "platform.openai.com",
+      "kind": "link-only",
+      "components": [
+        "renderer"
+      ],
+      "purpose": "OpenAI billing page, opened in the browser when a person's own OpenAI account is out of credit.",
+      "requirement": "optional",
+      "blockedEffect": "The Add credit link for OpenAI does not open.",
+      "override": null
+    },
+    {
+      "host": "console.anthropic.com",
+      "kind": "link-only",
+      "components": [
+        "renderer"
+      ],
+      "purpose": "Anthropic billing page, opened in the browser when a person's own Anthropic account is out of credit.",
+      "requirement": "optional",
+      "blockedEffect": "The Add credit link for Anthropic does not open.",
+      "override": null
+    },
+    {
+      "host": "platform.deepseek.com",
+      "kind": "link-only",
+      "components": [
+        "renderer"
+      ],
+      "purpose": "DeepSeek billing page, opened in the browser when a person's own DeepSeek account is out of credit.",
+      "requirement": "optional",
+      "blockedEffect": "The Add credit link for DeepSeek does not open.",
+      "override": null
     }
   ]
 }
