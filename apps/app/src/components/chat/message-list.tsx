@@ -72,6 +72,8 @@ import {
 } from "@/react-app/domains/session/changes/change-set-store"
 import { MESSAGE_REFERENCE_PATTERN, parseMessageReference } from "@/react-app/domains/session/surface/composer/message-reference"
 import { messageTurnId, turnAnswerIndex } from "@/components/chat/turn-structure"
+import { PaymentIssueCard } from "@/components/chat/payment-issue-card"
+import { sessionErrorPresentationFromUIMessage } from "@/react-app/domains/session/sync/session-error"
 import { deriveTurnPresentation, workEntriesForMessage } from "@/components/chat/turn-presentation"
 import { recordDevLog } from "@/app/lib/dev-log"
 import { liveActivityLabel } from "@/react-app/domains/session/activity"
@@ -955,6 +957,9 @@ const MessageComponent = React.memo(
     if (isEmptyMessage(message)) {
       return null
     }
+
+    const payment = message.role === "assistant" ? sessionErrorPresentationFromUIMessage(message)?.payment : undefined
+    if (payment) return <PaymentIssueCard issue={payment} active={isLastMessage} />
 
     if (message.role === "assistant") {
       return (

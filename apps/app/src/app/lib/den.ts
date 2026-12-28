@@ -411,6 +411,8 @@ export type DenBillingSummary = {
   invoices: DenBillingInvoice[];
   productId: string | null;
   benefitId: string | null;
+  /** Credit that can still be spent. Null when the service does not report it. */
+  availableUsd: number | null;
 };
 
 type DenAuthResult = {
@@ -663,6 +665,12 @@ export function isSelfHostedControlPlane(): boolean {
 export function getDenInferenceUrl(baseUrl?: string | null): string {
   const normalized = normalizeDenBaseUrl(baseUrl ?? readDenSettings().baseUrl) ?? DEFAULT_DEN_BASE_URL;
   return `${normalized}${DEN_INFERENCE_PATH}`;
+}
+
+/** The web pages where an organization adds credit and sets spending limits. */
+export function getDenBillingUrl(baseUrl?: string | null, page: "billing" | "spend_policies" | "members" | "cloud/teams" = "billing"): string {
+  const normalized = normalizeDenBaseUrl(baseUrl ?? readDenSettings().baseUrl) ?? DEFAULT_DEN_BASE_URL;
+  return `${normalized}/${page}`;
 }
 
 function isHostedWebAppHost(hostname: string): boolean {
@@ -2245,6 +2253,7 @@ function getBillingSummary(payload: unknown): DenBillingSummary | null {
       : [],
     productId: typeof billing.productId === "string" ? billing.productId : null,
     benefitId: typeof billing.benefitId === "string" ? billing.benefitId : null,
+    availableUsd: typeof billing.availableMicrousd === "number" ? billing.availableMicrousd / 1_000_000 : null,
   };
 }
 

@@ -2,8 +2,9 @@ import type { UIMessage } from "ai";
 
 import { safeStringify } from "../../../../app/utils";
 import { normalizeErrorText } from "../../../../lib/error-text";
+import type { PaymentIssue } from "./payment-issue";
 
-export type WorkspaceEngineSessionErrorKind = "aborted" | "provider-timeout" | "generic";
+export type WorkspaceEngineSessionErrorKind = "aborted" | "provider-timeout" | "payment" | "generic";
 
 export type WorkspaceEngineSessionErrorPresentation = {
   kind: WorkspaceEngineSessionErrorKind;
@@ -11,6 +12,7 @@ export type WorkspaceEngineSessionErrorPresentation = {
   description: string | null;
   technicalDetails: string;
   recoveryPrompt: string | null;
+  payment?: PaymentIssue;
 };
 
 const interruptedTaskRecoveryPrompt = [
