@@ -734,6 +734,21 @@ jobs:
           node apps/desktop/scripts/assert-windows-arch.mjs \
             --dist apps/desktop/dist-electron --arch "$arch"
 
+      # Starts the real packaged app with a throwaway profile. Skipped only where
+      # this machine cannot run the target's processor type.
+      - name: Check that the packaged app starts
+        if: matrix.artifact != 'electron-macos-x64' && matrix.artifact != 'electron-windows-arm64'
+        shell: bash
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          if [ "${{ matrix.os_type }}" = "linux" ]; then
+            command -v xvfb-run >/dev/null || sudo apt-get install -y xvfb
+            xvfb-run -a node apps/desktop/scripts/check-packaged-start.mjs
+          else
+            node apps/desktop/scripts/check-packaged-start.mjs
+          fi
+
       # Belt-and-braces: a broken or skipped stamp would otherwise ship
       # 0.0.0-dev artifacts silently. Every packaged build must produce at
       # least one artifact carrying the release version (also holds for

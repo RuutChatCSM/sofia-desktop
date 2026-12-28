@@ -134,6 +134,12 @@ jobs:
         shell: bash
         run: node apps/desktop/scripts/assert-windows-arch.mjs --dist apps/desktop/dist-electron --arch ${{ inputs.arch }}
 
+      - name: Check that the packaged app starts
+        if: inputs.arch == 'x64'
+        shell: bash
+        timeout-minutes: 8
+        run: node apps/desktop/scripts/check-packaged-start.mjs
+
       - name: Assert the artifact carries the stamped version
         shell: bash
         run: |

@@ -1,5 +1,5 @@
 import { dirname, join } from "node:path";
-import { automationModelSchema, automationScheduleSchema } from "@sofia/types/automations";
+import { automationModelSchema, automationScheduleSchema } from "./automation-schemas.js";
 import { z } from "zod";
 import { ApiError } from "./errors.js";
 import { LocalAutomations } from "./local-automations.js";
