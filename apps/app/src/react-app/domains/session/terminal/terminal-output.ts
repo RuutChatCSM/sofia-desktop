@@ -3,6 +3,10 @@
 const ANSI = /\u001b(?:\][^\u0007\u001b]*(?:\u0007|\u001b\\)|\[[0-?]*[ -/]*[@-~]|[@-Z\\-_])/g;
 const LOCAL_URL = /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1?\])(?::\d+)?(?:\/[^\s"'<>)\]]*)?/g;
 
+export function stripAnsi(text: string): string {
+  return text.replace(ANSI, "");
+}
+
 /** The last local server address printed in a chunk, as something a browser can open. */
 export function localServerUrl(chunk: string): string | null {
   const found = chunk.replace(ANSI, "").match(LOCAL_URL)?.at(-1);

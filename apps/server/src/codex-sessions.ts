@@ -1,3 +1,4 @@
+import { TOOL_APPROVAL_METHOD, toolApprovalFrom } from "./tool-approval.js";
 import { collaborationModeFor, parseTaskGoal, taskModePermissions, type CollaborationMode, type TaskGoal, type TaskMode } from "./codex-task-mode.js";
 import { TaskUsageReader, type TaskUsage } from "./task-usage.js";
 import { historyReadScheduler } from "./history-read-scheduler.js";
@@ -358,6 +359,7 @@ function toWireProcess(tracked: TrackedProcess): BackgroundProcess {
 
 /** Only `Startup` is a new process; an `Interaction` polls/writes one that
  * already exists and must not be registered as a background process. */
+const MAX_LIVE_OUTPUT = 32_000;
 const UNIFIED_EXEC_STARTUP_SOURCE = "unifiedExecStartup";
 
 /** One step of a Codex `update_plan` checklist. */
@@ -810,10 +812,23 @@ export class CodexSessionManager {
     const onReq = (request: unknown) => {
       const r = request as Record<string, unknown>;
       const method = r.method as string;
+      // The engine waits for as long as it takes, so a request nobody will
+      // answer has to be refused: silence freezes the task with no way out.
+      const refuse = (message: string) => {
+        if (typeof r.id !== "string" && typeof r.id !== "number") return;
+        console.warn(`[codex] refused ${method}: ${message}`);
+        engine.respond(r.id, undefined, { code: -32601, message });
+      };
+      if (method === TOOL_APPROVAL_METHOD && !toolApprovalFrom(r.params)) {
+        if (typeof r.id !== "string" && typeof r.id !== "number") return;
+        console.warn("[codex] declined a connected tool's request for input Sofia cannot collect");
+        engine.respond(r.id, { action: "decline", content: null, _meta: null });
+        return;
+      }
       if (method === "item/tool/requestUserInput" && (typeof r.id === "string" || typeof r.id === "number") && isRecord(r.params)) {
         const params = r.params;
         const session = typeof params.threadId === "string" ? this.sessionFor(params.threadId) : undefined;
-        if (!session || !Array.isArray(params.questions)) return;
+        if (!session || !Array.isArray(params.questions)) return refuse("No open task can answer this question");
         const questions = params.questions.filter(isRecord).map(q => ({
           id: typeof q.id === "string" ? q.id : "",
           question: typeof q.question === "string" ? q.question : "",
@@ -829,6 +844,7 @@ export class CodexSessionManager {
       }
       if (method === "item/commandExecution/requestApproval" ||
           method === "item/fileChange/requestApproval" ||
+          method === TOOL_APPROVAL_METHOD ||
           method === "item/permissions/requestApproval") {
         const params = r.params;
         const threadId = params && typeof params === "object" ? Reflect.get(params, "threadId") : undefined;
@@ -842,8 +858,10 @@ export class CodexSessionManager {
             requestId: r.id,
             method,
           });
-        }
+        } else refuse("The task that asked is not open");
+        return;
       }
+      refuse("Sofia does not support this request");
     };
     (engine as unknown as { on: (method: string, listener: (params: unknown) => void) => unknown }).on("request", onReq);
     engine.on("serverRequest/resolved", params => {
@@ -2391,6 +2409,10 @@ export class CodexSessionManager {
     const { threadId, itemId, delta } = params as { threadId?: string; itemId?: string; delta?: string };
     const session = this.sessionFor(threadId ?? "");
     if (!session || typeof delta !== "string") return;
+    // A server never completes, so what it printed (its address, its errors) is
+    // only ever seen here. Keep the end of it.
+    const tracked = typeof itemId === "string" ? this.backgroundProcessesFor(session.threadId).get(itemId) : undefined;
+    if (tracked) tracked.aggregatedOutput = `${tracked.aggregatedOutput ?? ""}${delta}`.slice(-MAX_LIVE_OUTPUT);
     this.emit({
       type: "tool.output",
       sessionId: session.id,
@@ -2629,6 +2651,11 @@ export class CodexSessionManager {
         permissions: allowed ? requestedPermissions ?? {} : {},
         scope: decision === "AcceptForSession" ? "session" : "turn",
       });
+      return;
+    }
+    if (method === TOOL_APPROVAL_METHOD) {
+      const allowed = decision === "Accept" || decision === "AcceptForSession";
+      this.engine.respond(requestId, { action: allowed ? "accept" : "decline", content: allowed ? {} : null, _meta: null });
       return;
     }
     const wire = {

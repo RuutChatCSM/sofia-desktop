@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { deriveRecordedSubagents, deriveCodexSubagents, mergeSessionSubagents } from "./session-subagents";
 import { openSubagents } from "./agent-view";
+import { openProcessOutput, processName } from "./process-view";
 import { SessionSubagentsSection } from "./session-subagents-section";
 import { isCollectibleArtifactTarget, isOpenableFileTarget, targetFromFile } from "../artifacts/open-target";
 import { FileText, Globe, Images, Link, Terminal, Plus } from "lucide-react";
@@ -112,7 +113,7 @@ export function SessionResourcesPanel({sessionId,onOpenFile,onOpenUrl,onReveal,f
     {!fullSources && !fullOutputs ? <SessionSubagentsSection agents={subagents} onOpen={()=>{
       openSubagents(sessionId);onReveal?.();
     }}/> : null}
-    {!fullSources && !fullOutputs && processes?.length?<div className="border-t border-border pt-3"><h3 className="mb-2 text-muted-foreground">Background processes</h3>{processes.map(process=><div key={process.processId} title={process.command} className="flex items-center gap-2 py-1"><Terminal className="size-4 shrink-0"/><span className="min-w-0 flex-1 truncate">{process.title || process.command}</span><span className="text-xs text-muted-foreground">{process.status}</span></div>)}</div>:null}
+    {!fullSources && !fullOutputs && processes?.some(process=>process.status==='running')?<div className="border-t border-border pt-3"><h3 className="mb-2 text-muted-foreground">Running</h3>{processes.filter(process=>process.status==='running').map(process=><button type="button" key={process.itemId} title={process.command} className="flex w-full items-center gap-2 rounded-md py-1.5 text-left hover:bg-muted" onClick={()=>{openProcessOutput(sessionId,process);onReveal?.();}}><Terminal className="size-4 shrink-0"/><span className="min-w-0 flex-1 truncate">{processName(process)}</span><span role="img" aria-label="Running" className="me-1 size-[7px] shrink-0 rounded-full bg-studio-success"/></button>)}</div>:null}
     {!fullOutputs ? <div className="border-t border-border pt-3"><div className="mb-2 flex items-center justify-between"><h2 className="text-muted-foreground">Sources</h2><Button size="icon-sm" variant="ghost" aria-label="Attach source files" onClick={()=>request('attach')}><Plus className="size-[18px]" /></Button></div>
       {resources.sources.length===0?<p className="text-muted-foreground/70">No sources yet</p>:(fullSources?resources.sources:resources.sources.slice(0,3)).map(source=><button key={source.id} data-resource-source="" title={source.value && !/^(data:|blob:)/.test(source.value) ? source.value : source.label} disabled={!sourceAvailable(source)} onClick={()=>openSource(source)} className="flex w-full items-center gap-2 rounded-md py-1.5 text-left hover:bg-muted disabled:cursor-default disabled:hover:bg-transparent">
         {inlineImage(source)?<img src={source.value} alt="" className="size-[18px] shrink-0 rounded-[3px] border border-border object-cover"/>:(source.kind==='url'||source.kind==='web')?<Globe className="size-4 shrink-0"/>:source.kind==='tool'?<Link className="size-4 shrink-0"/>:<FileText className="size-4 shrink-0"/>}<span className="truncate">{source.label}</span>

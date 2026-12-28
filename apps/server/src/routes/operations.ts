@@ -79,9 +79,8 @@ export function registerOperationRoutes(options: RegisterOperationRoutesOptions)
   });
 
   addRoute(routes, "PUT", "/approvals/mode", "host", async (ctx) => {
-    if (hasRunningCodexSessions(ctx.config)) {
-      throw new ApiError(409, "engine_busy", "Stop active Sofia tasks before changing their permissions.");
-    }
+    // Each turn carries the permissions it started with, so a change never needs
+    // other tasks to stop: a stuck one must not lock this setting.
     const body = await readJsonBody(ctx.request);
     const mode = body.mode;
     if (!["ask", "approve", "full", "manual", "auto"].includes(String(mode))) {
@@ -94,6 +93,6 @@ export function registerOperationRoutes(options: RegisterOperationRoutesOptions)
       writeCodexAccessMode(String(mode) as "ask" | "approve" | "full");
     }
     ctx.approvals.setMode(String(mode) as "ask" | "approve" | "full" | "manual" | "auto");
-    return jsonResponse({ ok: true, mode: ctx.approvals.getMode() });
+    return jsonResponse({ ok: true, mode: ctx.approvals.getMode(), tasksRunning: hasRunningCodexSessions(ctx.config) });
   });
 }

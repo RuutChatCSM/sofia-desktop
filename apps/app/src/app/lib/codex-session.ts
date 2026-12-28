@@ -456,7 +456,7 @@ export function createCodexSessionClient(options: CodexSessionClientOptions) {
       ),
 
     setApprovalMode: (mode: string) =>
-      requestJson<{ ok: boolean; mode: string }>(
+      requestJson<{ ok: boolean; mode: string; tasksRunning?: boolean }>(
         options.baseUrl,
         "/approvals/mode",
         {

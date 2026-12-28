@@ -1,197 +1,123 @@
 /** @jsxImportSource react */
 import * as React from "react";
-import { Minimize2, Sparkles, SquareTerminal } from "lucide-react";
 
-import { Button } from "@/components/ui/button";
-import { stripToolImages } from "@/lib/tool-images"
-import { cn } from "@/lib/utils";
 import type { BackgroundProcess } from "@/app/lib/codex-session";
-import {
-  activityTitleForCommand,
-  runningActivities,
-  shouldSurfaceActivity,
-  type Activity,
-} from "@/react-app/domains/session/activity";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { shouldSurfaceActivity } from "@/react-app/domains/session/activity";
 import {
   cleanBackgroundProcesses,
   refreshBackgroundProcesses,
   terminateBackgroundProcess,
   useBackgroundProcesses,
 } from "@/react-app/domains/session/codex-session-store";
+import { openProcessOutput, processFolder, processName, processUrl } from "@/react-app/domains/session/panel/process-view";
 import { useSessionActivities } from "@/react-app/domains/session/use-session-activities";
 
 /**
- * The persistent "work that outlives the turn" strip, fused to the top of the
- * composer like the plan (TodoPanel) and the queued/steer row. Same pattern: a
- * full-width header on the panel's own border that expands in place — never a
- * detached chip opening a side sheet.
+ * What Sofia left running, as a small pill beside the other composer controls.
+ * A server that is simply up is not work in progress, so it never takes a row
+ * of the message box: the list is one click away and the output has its own tab.
  *
- * While a turn is visibly streaming the transcript already carries the current
- * activity ("✦ Running the app tests"), so this stays hidden; a second copy
- * beside the Stop button only makes the app read like a process manager. It
- * appears once the turn is done and something is *still* running.
- *
- * Only genuinely live resources may raise it (see `shouldSurfaceActivity`). A
- * process that completed or failed is history: the failure is attention, which
- * is the attention feed's job — not a chip claiming "Needs you" while nothing
- * is running. That is why the strip has no failure presentation at all.
- *
- * It reads Activities, never raw resources: the semantic operation is the title
- * and the terminal is the detail.
+ * Only live processes raise it. One that finished or failed is history, and a
+ * failure belongs to the attention feed. It also waits for the turn to end:
+ * until then every short command would blink through here.
  */
-export function ActivityStatus({ sessionId, turnActive = false }: { sessionId: string; turnActive?: boolean }) {
-  const activities = useSessionActivities(sessionId);
-  const processes = useBackgroundProcesses(sessionId);
-  const [expanded, setExpanded] = React.useState(false);
-  const [busyId, setBusyId] = React.useState<string | null>(null);
-  const [stoppingAll, setStoppingAll] = React.useState(false);
+export function RunningPill({ sessionId, turnActive = false, compact = false, onOpenUrl }: {
+  sessionId: string;
+  turnActive?: boolean;
+  compact?: boolean;
+  onOpenUrl?: (url: string) => void;
+}) {
+  const live = shouldSurfaceActivity(useSessionActivities(sessionId), turnActive);
+  const processes = useBackgroundProcesses(sessionId).filter((process) => process.status === "running");
+  const [open, setOpen] = React.useState(false);
+  const [stopping, setStopping] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     // Reconcile on session change *and* when the turn ends: a process that
-    // exited without emitting an exit item would otherwise leave the client
-    // showing a stale "running" resource (the server reconciles it against the
-    // engine's live list on this request).
+    // exited without emitting an exit item would otherwise stay "running" here.
     void refreshBackgroundProcesses(sessionId);
   }, [sessionId, turnActive]);
+  React.useEffect(() => { if (open) void refreshBackgroundProcesses(sessionId); }, [open, sessionId]);
 
-  const stop = React.useCallback(async (processId: string, itemId: string) => {
-    setBusyId(itemId);
-    try {
-      await terminateBackgroundProcess(sessionId, processId || itemId);
-    } finally {
-      setBusyId(null);
-    }
-  }, [sessionId]);
-
-  const stopAll = React.useCallback(async () => {
-    setStoppingAll(true);
-    try {
-      await cleanBackgroundProcesses(sessionId);
-    } finally {
-      setStoppingAll(false);
-    }
-  }, [sessionId]);
+  if (!live || processes.length === 0) return null;
+  const stop = async (id: string, action: () => Promise<unknown>) => {
+    setStopping(id);
+    try { await action(); } finally { setStopping(null); }
+  };
 
   return (
-    <ActivityStrip
-      activities={activities}
-      processes={processes}
-      turnActive={turnActive}
-      expanded={expanded}
-      busyId={busyId}
-      stoppingAll={stoppingAll}
-      onToggle={() => setExpanded((value) => !value)}
-      onStop={(processId, itemId) => void stop(processId, itemId)}
-      onStopAll={() => void stopAll()}
-    />
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        data-testid="running-pill"
+        aria-label={`${processes.length} running`}
+        className="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[13px] text-studio-muted transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <RunningDot />
+        <span className="tabular-nums">{processes.length}{compact ? "" : " running"}</span>
+      </PopoverTrigger>
+      <PopoverContent side="top" align="start" className="w-80 gap-0 p-1">
+        <RunningList
+          processes={processes}
+          stopping={stopping}
+          onOutput={(process) => { setOpen(false); openProcessOutput(sessionId, process); }}
+          onOpenUrl={onOpenUrl ? (url) => { setOpen(false); onOpenUrl(url); } : undefined}
+          onStop={(process) => void stop(process.itemId, () => terminateBackgroundProcess(sessionId, process.processId || process.itemId))}
+          onStopAll={() => void stop("all", () => cleanBackgroundProcesses(sessionId))}
+        />
+      </PopoverContent>
+    </Popover>
   );
 }
 
-export type ActivityStripProps = {
-  activities: Activity[];
+const ACTION = "h-6 shrink-0 rounded-md px-1.5 text-xs text-studio-muted hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
+
+/** The list behind the pill, free of the store. The row itself opens the output. */
+export function RunningList({ processes, stopping, onOutput, onOpenUrl, onStop, onStopAll }: {
   processes: BackgroundProcess[];
-  turnActive: boolean;
-  expanded: boolean;
-  busyId: string | null;
-  stoppingAll: boolean;
-  onToggle: () => void;
-  onStop: (processId: string, itemId: string) => void;
+  stopping: string | null;
+  onOutput: (process: BackgroundProcess) => void;
+  onOpenUrl?: (url: string) => void;
+  onStop: (process: BackgroundProcess) => void;
   onStopAll: () => void;
-};
-
-/**
- * The presentation, free of the store: a live process is the only thing that
- * may mount it, and the header is the whole surface until the user expands it.
- */
-export function ActivityStrip({
-  activities,
-  processes,
-  turnActive,
-  expanded,
-  busyId,
-  stoppingAll,
-  onToggle,
-  onStop,
-  onStopAll,
-}: ActivityStripProps) {
-  if (!shouldSurfaceActivity(activities, turnActive)) return null;
-  const running = runningActivities(activities);
-  const current = running[0];
-  if (!current) return null;
-  const runningProcesses = processes.filter((process) => process.status === "running");
-  const extra = running.length > 1 ? ` +${running.length - 1}` : "";
-
+}) {
   return (
-    <div className="overflow-hidden border-b border-dls-border bg-transparent" data-testid="activity-status">
-      <button
-        type="button"
-        aria-expanded={expanded}
-        title={current.title}
-        className="flex w-full items-center justify-between px-4 py-3 text-xs text-gray-9 transition-colors hover:bg-gray-2/50"
-        onClick={onToggle}
-      >
-        <span className="flex min-w-0 items-center gap-2">
-          <Sparkles className="size-3 shrink-0 text-gray-11" aria-hidden="true" />
-          <span className="truncate font-medium text-gray-11 ow-text-shimmer">
-            {current.title}
-            {extra}
-          </span>
-        </span>
-        <Minimize2 size={12} className={cn("shrink-0 text-gray-8 transition-transform", expanded ? "" : "rotate-180")} />
-      </button>
-      {expanded ? (
-        <div className="max-h-60 space-y-2.5 overflow-auto border-t border-dls-border px-4 pt-3 pb-3">
-          {runningProcesses.map((process) => (
-            <div key={process.itemId} className="rounded-lg border border-dls-border bg-dls-surface-muted/40 p-3" data-testid="background-process-row">
-              <div className="flex items-start gap-2">
-                <SquareTerminal className="mt-0.5 size-3.5 shrink-0 text-gray-9" aria-hidden="true" />
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-[13px] font-medium text-gray-12">
-                    {activityTitleForProcess(running, process)}
-                  </div>
-                  <code className="mt-0.5 block truncate font-mono text-[11px] text-gray-10">{process.command}</code>
-                  {process.cwd ? <div className="truncate text-[11px] text-gray-9">{process.cwd}</div> : null}
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busyId === process.itemId}
-                  onClick={() => onStop(process.processId, process.itemId)}
-                >
-                  {busyId === process.itemId ? "Stopping..." : "Stop"}
-                </Button>
-              </div>
-              {process.aggregatedOutput?.trim() ? (
-                <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap rounded-md bg-dls-canvas/60 p-2 font-mono text-[11px] leading-5 text-gray-10">
-                  {stripToolImages(process.aggregatedOutput).trim()}
-                </pre>
-              ) : null}
-            </div>
-          ))}
-          {runningProcesses.length > 1 ? (
-            <div className="flex justify-end">
-              <Button variant="outline" size="sm" disabled={stoppingAll} onClick={onStopAll}>
-                {stoppingAll ? "Stopping all..." : "Stop all"}
-              </Button>
-            </div>
-          ) : null}
+    <>
+      <ul className="max-h-64 overflow-y-auto">
+        {processes.map((process) => {
+          const name = processName(process);
+          const url = processUrl(process);
+          const folder = processFolder(process);
+          return (
+            <li key={process.itemId} data-testid="background-process-row" className="flex items-center gap-0.5 rounded-lg pe-1.5 hover:bg-accent/50">
+              <button
+                type="button"
+                title={process.command}
+                aria-label={`Show output of ${name}`}
+                className="min-w-0 flex-1 rounded-lg px-2 py-1.5 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={() => onOutput(process)}
+              >
+                <span className="block truncate text-foreground">{name}</span>
+                {url || folder ? <span className="block truncate text-xs text-studio-faint">{url ? url.replace(/^https?:\/\//, "").replace(/\/$/, "") : folder}</span> : null}
+              </button>
+              {url && onOpenUrl ? <button type="button" className={ACTION} onClick={() => onOpenUrl(url)}>Open</button> : null}
+              <button type="button" className={ACTION} aria-label={`Stop ${name}`} disabled={stopping !== null} onClick={() => onStop(process)}>
+                {stopping === process.itemId ? "Stopping…" : "Stop"}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {processes.length > 1 ? (
+        <div className="mt-1 flex justify-end border-t border-border pe-1.5 pt-1">
+          <button type="button" className={ACTION} disabled={stopping !== null} onClick={onStopAll}>{stopping === "all" ? "Stopping…" : "Stop all"}</button>
         </div>
       ) : null}
-    </div>
+    </>
   );
 }
 
-/**
- * The Activity is authoritative ("Running the app tests"); the command is only
- * the fallback for a live process the derivation has not named yet.
- */
-function activityTitleForProcess(activities: Activity[], process: BackgroundProcess): string {
-  const match = activities.find((activity) =>
-    activity.resources.some(
-      (resource) =>
-        resource.type === "background_process" &&
-        (resource.processId === process.processId || resource.processId === process.itemId),
-    ),
-  );
-  return match?.title ?? activityTitleForCommand(process.command, process.title);
+/** Alive, not busy, so it does not pulse. */
+export function RunningDot() {
+  return <span aria-hidden="true" className="size-[7px] shrink-0 rounded-full bg-studio-success" />;
 }
