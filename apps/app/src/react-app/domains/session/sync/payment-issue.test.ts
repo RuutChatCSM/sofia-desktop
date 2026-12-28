@@ -30,7 +30,8 @@ test("spending limits keep which limit was reached", () => {
 test("a person's own provider is named and linked", () => {
   expect(read("unexpected status 402 Payment Required: Insufficient Balance, url: https://api.deepseek.com/v1/responses")).toMatchObject({ account: "provider", providerName: "DeepSeek", billingUrl: "https://platform.deepseek.com/top_up" });
   expect(read("unexpected status 429 Too Many Requests: You exceeded your current quota, please check your plan and billing details., url: https://api.openai.com/v1/responses")).toMatchObject({ providerName: "OpenAI" });
-  expect(read('{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}')?.kind).toBe("no-credit");
+  expect(read('{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}')).toMatchObject({ kind: "no-credit", providerName: "Anthropic", billingUrl: "https://console.anthropic.com/settings/billing" });
+  expect(read("unexpected status 402 Payment Required: Insufficient account balance, url: https://api.xiaomimimo.com/v1/chat/completions")).toMatchObject({ providerName: "Xiaomi MiMo", billingUrl: null });
   const unknown = read("unexpected status 402 Payment Required: No money, url: https://models.example.com/v1");
   expect(unknown?.billingUrl).toBeNull();
   expect(paymentIssueTitle(unknown!)).toBe("Your model provider is out of credit");
