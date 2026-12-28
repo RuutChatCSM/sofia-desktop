@@ -55,8 +55,9 @@ export function prepareBlankSlateProfile({
     XDG_DATA_HOME: paths.join(rootPath, "xdg", "data"),
     XDG_CACHE_HOME: paths.join(rootPath, "xdg", "cache"),
     XDG_STATE_HOME: paths.join(rootPath, "xdg", "state"),
-    APPDATA: paths.join(rootPath, "windows", "app-data", "roaming"),
-    LOCALAPPDATA: paths.join(rootPath, "windows", "app-data", "local"),
+    // Windows finds these under the home folder and fails if they don't exist.
+    APPDATA: paths.join(homePath, "AppData", "Roaming"),
+    LOCALAPPDATA: paths.join(homePath, "AppData", "Local"),
     SOFIA_ELECTRON_USERDATA: userDataPath,
     SOFIA_DESKTOP_BOOTSTRAP_PATH: paths.join(sofiaConfigPath, "desktop-bootstrap.json"),
     SOFIA_SERVER_CONFIG: paths.join(sofiaConfigPath, "server.json"),
