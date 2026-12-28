@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 
 import type { DenDesktopConfig } from "../../../../app/lib/den";
 import {
@@ -14,6 +14,7 @@ import {
 import type { ReleaseChannel } from "../../../../app/types";
 import { isElectronRuntime, safeStringify } from "../../../../app/utils";
 import { t } from "../../../../i18n";
+import { shouldCheckAgain } from "./app-update";
 import { useUpdateCheckRequestStore } from "./update-check-request";
 
 export type SettingsUpdateStatus = {
@@ -25,6 +26,8 @@ export type SettingsUpdateStatus = {
   totalBytes?: number | null;
   downloadedBytes?: number;
   message?: string;
+  /** Where to download the update when this install can't replace itself. */
+  manualUrl?: string;
   failedAction?: "check" | "download" | "install";
 } | null;
 
@@ -154,6 +157,9 @@ export function useElectronUpdaterState(options: UseElectronUpdaterStateOptions)
   const { appVersion, updateEnv } = envState;
   const autoCheckKeyRef = useRef<string | null>(null);
   const checkRequestRef = useRef(0);
+  const lastCheckAtRef = useRef<number | null>(null);
+  const updateStatusRef = useRef(updateStatus);
+  updateStatusRef.current = updateStatus;
   const releaseChannelRequestRef = useRef(0);
   const availableReleaseChannelRef = useRef<ReleaseChannel | null>(null);
   const downloadedReleaseChannelRef = useRef<ReleaseChannel | null>(null);
@@ -375,7 +381,9 @@ export function useElectronUpdaterState(options: UseElectronUpdaterStateOptions)
       return;
     }
 
-    setUpdateStatus({ state: "checking" });
+    lastCheckAtRef.current = Date.now();
+    // A background check keeps an update that is already on offer in view.
+    setUpdateStatus((current) => (!manual && current?.state === "available" ? current : { state: "checking" }));
     try {
       let targetVersion: string | undefined;
       const releaseChannelResolution = await resolvePolicyReleaseChannel(
@@ -486,6 +494,7 @@ export function useElectronUpdaterState(options: UseElectronUpdaterStateOptions)
       const nextStatus: Exclude<SettingsUpdateStatus, null> = availableAllowed
         ? {
             state: "available",
+            manualUrl: result.manualDownloadUrl,
             lastCheckedAt: Date.now(),
             version: result.latestVersion ?? undefined,
             date: result.releaseDate ?? undefined,
@@ -503,7 +512,7 @@ export function useElectronUpdaterState(options: UseElectronUpdaterStateOptions)
         : null;
       downloadedReleaseChannelRef.current = null;
       setUpdateStatus(nextStatus);
-      if (availableAllowed && updateAutoDownload) {
+      if (availableAllowed && updateAutoDownload && !result.manualDownloadUrl) {
         await downloadUpdate(checkedReleaseChannel);
       }
     } catch (error) {
@@ -522,7 +531,9 @@ export function useElectronUpdaterState(options: UseElectronUpdaterStateOptions)
   );
 
   useEffect(() => {
-    const key = `${policyReleaseChannel}:${appVersion ?? "unknown"}`;
+    // The version arrives a moment later; waiting avoids checking twice.
+    if (!appVersion) return;
+    const key = `${policyReleaseChannel}:${appVersion}`;
     if (!shouldScheduleElectronUpdateAutoCheck({
       updateAutoCheck,
       updateEnv,
@@ -532,6 +543,22 @@ export function useElectronUpdaterState(options: UseElectronUpdaterStateOptions)
     autoCheckKeyRef.current = key;
     void runCheckForUpdates(undefined, false);
   }, [appVersion, policyReleaseChannel, runCheckForUpdates, updateAutoCheck, updateEnv?.supported]);
+
+  // People leave Sofia open for days, so keep looking, also after sleep.
+  useEffect(() => {
+    if (!updateAutoCheck || !appVersion || updateEnv?.supported === false) return;
+    const checkIfDue = () => {
+      if (shouldCheckAgain({ status: updateStatusRef.current, lastCheckAt: lastCheckAtRef.current, now: Date.now() })) {
+        void runCheckForUpdates(undefined, false);
+      }
+    };
+    const timer = window.setInterval(checkIfDue, 15 * 60 * 1000);
+    window.addEventListener("focus", checkIfDue);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", checkIfDue);
+    };
+  }, [appVersion, runCheckForUpdates, updateAutoCheck, updateEnv?.supported]);
 
   // Run a check when the native "Check for Updates..." menu item was used.
   const updateCheckRequestedAt = useUpdateCheckRequestStore((state) => state.requestedAt);
@@ -623,7 +650,7 @@ export function useElectronUpdaterState(options: UseElectronUpdaterStateOptions)
     [checkForUpdates, onReleaseChannelChange, resolvePolicyReleaseChannel],
   );
 
-  return {
+  return useMemo(() => ({
     appVersion,
     updateEnv,
     updateStatus,
@@ -631,5 +658,5 @@ export function useElectronUpdaterState(options: UseElectronUpdaterStateOptions)
     downloadUpdate,
     installUpdateAndRestart,
     setReleaseChannel,
-  };
+  }), [appVersion, updateEnv, updateStatus, checkForUpdates, downloadUpdate, installUpdateAndRestart, setReleaseChannel]);
 }

@@ -3,6 +3,7 @@ import { useState } from "react";
 import { CircleAlert, Info } from "lucide-react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { usePlatform } from "../../../kernel/platform";
 import { ConfirmModal } from "../../../design-system/modals/confirm-modal";
 import { Button } from "@/components/ui/button";
 import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress";
@@ -90,6 +91,7 @@ export type UpdatesViewProps = {
 };
 
 export function UpdatesView(props: UpdatesViewProps) {
+  const platform = usePlatform();
   const [confirmRestartOpen, setConfirmRestartOpen] = useState(false);
   const updateState = props.updateStatus?.state ?? "idle";
   const updateVersion = props.updateStatus?.version ?? null;
@@ -160,7 +162,11 @@ export function UpdatesView(props: UpdatesViewProps) {
                     {updateState === "available" ? (
                       <Button
                         variant="secondary"
-                        onClick={() => void props.downloadUpdate()}
+                        onClick={() => {
+                          const url = props.updateStatus?.manualUrl;
+                          if (url) platform.openLink(url);
+                          else void props.downloadUpdate();
+                        }}
                         disabled={props.busy}
                       >
                         {t("settings.update_download_button")}

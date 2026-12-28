@@ -60,7 +60,7 @@ function fakeUpdaterHarness({ version }) {
   return { updater, listeners, calls, feeds, downloadFeeds };
 }
 
-async function registerFakeUpdaterIpc({ version }) {
+async function registerFakeUpdaterIpc({ version, ...options }) {
   const tempDir = mkdtempSync(path.join(os.tmpdir(), "sofia-updater-test-"));
   const handlers = new Map();
   const harness = fakeUpdaterHarness({ version });
@@ -81,6 +81,7 @@ async function registerFakeUpdaterIpc({ version }) {
     ipcMain: { handle: (name, handler) => handlers.set(name, handler) },
     getMainWindow: () => null,
     loadAutoUpdater: async () => ({ autoUpdater: harness.updater }),
+    ...options,
   });
   return { tempDir, handlers, ...harness };
 }
@@ -602,6 +603,29 @@ describe("downloaded update lifecycle", () => {
         ok: false,
         reason: "update-not-downloaded",
       });
+    } finally {
+      await rm(tempDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("Linux installs that can't replace themselves", () => {
+  it("still hears about a new version, with a download page", async () => {
+    const asked = [];
+    const { handlers, updater, tempDir } = await registerFakeUpdaterIpc({
+      version: "0.18.0",
+      platform: "linux",
+      arch: "x64",
+      env: {},
+      electronNet: { fetch: async (url) => { asked.push(url); return new Response("version: 0.18.0\nfiles: []\n"); } },
+    });
+    try {
+      updater.checkForUpdates = async () => null;
+      const result = await handlers.get("sofia:updater:check")({});
+      assert.equal(result.available, true);
+      assert.equal(result.latestVersion, "0.18.0");
+      assert.match(result.manualDownloadUrl, /releases\/latest$/);
+      assert.deepEqual(asked, ["https://github.com/RuutChatCSM/sofia-desktop/releases/latest/download/latest-linux.yml"]);
     } finally {
       await rm(tempDir, { recursive: true, force: true });
     }

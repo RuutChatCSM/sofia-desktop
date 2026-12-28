@@ -394,6 +394,14 @@ export function registerUpdaterIpc({
     return autoUpdaterLoadPromise;
   }
 
+  async function readPublishedVersion(feedUrl) {
+    if (!electronNet?.fetch) return null;
+    const response = await electronNet.fetch(`${feedUrl}/${recoveryManifestName(platform, arch, distribution)}`);
+    if (!response.ok) throw new Error(`Update information is unavailable (${response.status}).`);
+    const version = stableVersion((await response.text()).match(/^version:\s*['"]?([^\s'"]+)/m)?.[1]);
+    return version ? { version } : null;
+  }
+
   async function resolveRecoveryArtifact(version) {
     if (!SOFIA_RELEASE.repository) return null;
     if (!electronNet?.fetch) return null;
@@ -653,7 +661,10 @@ export function registerUpdaterIpc({
       if (!updater) return { available: false, reason: "unavailable", ...channelState };
 
       const result = await updater.checkForUpdates();
-      const info = result?.updateInfo ?? null;
+      // electron-updater can only replace an AppImage on Linux and answers
+      // nothing for the .tar.gz, which would read as "up to date".
+      const manual = !result && platform === "linux" && !env.APPIMAGE;
+      const info = result?.updateInfo ?? (manual ? await readPublishedVersion(channelState.feedUrl) : null);
       const currentVersion = resolveAppVersion(app);
       if (targetVersion && compareVersions(info?.version ?? "", targetVersion) !== 0) {
         throw new Error(`Target update manifest did not resolve to v${targetVersion}.`);
@@ -669,6 +680,7 @@ export function registerUpdaterIpc({
         latestVersion: targetVersion ?? info?.version ?? null,
         releaseDate: info?.releaseDate ?? null,
         releaseNotes: info?.releaseNotes ?? null,
+        ...(manual && available ? { manualDownloadUrl: SOFIA_RELEASE.page } : {}),
         ...channelState,
       };
     } catch (error) {

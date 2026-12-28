@@ -35,7 +35,7 @@ describe("server dependency mirror", () => {
     for (const folder of ["../../server/src/", "./"]) {
       const root = new URL(folder, import.meta.url);
       for (const file of readdirSync(root, { recursive: true })) {
-        const name = file.replaceAll("\\", "/");
+        const name = String(file).replaceAll("\\", "/");
         if (!/\.(ts|mjs)$/.test(name) || /\.(test|d)\.|test-helpers|fixtures\//.test(name) || (folder !== "./" && bundled.has(name))) continue;
         const source = readFileSync(new URL(name, root), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
         for (const [, clause, specifier] of source.matchAll(/^(?:import|export)\s+([^"';]*?\s*from\s*)?["']([^"'\n]+)["']/gm)) {
